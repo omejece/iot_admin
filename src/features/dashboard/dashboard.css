@@ -16,7 +16,9 @@
   flex-direction: column;
   background: linear-gradient(180deg, var(--ow-side-bg) 0%, var(--ow-side-bg-2) 100%);
   color: var(--ow-side-text);
+  border-right: 1px solid var(--ow-side-border);
   z-index: 20;
+  transition: background-color .2s, color .2s;
 }
 
 .app-sidebar__brand {
@@ -25,7 +27,7 @@
   gap: .75rem;
   height: var(--ow-topbar-h);
   padding: 0 1.25rem;
-  border-bottom: 1px solid rgba(255, 255, 255, .06);
+  border-bottom: 1px solid var(--ow-side-border);
 }
 
 .app-sidebar__logo {
@@ -41,7 +43,7 @@
 }
 
 .app-sidebar__name {
-  color: #fff;
+  color: var(--ow-side-text-strong);
   font-weight: 700;
   font-size: 1.02rem;
   letter-spacing: -.01em;
@@ -65,24 +67,24 @@
   top: 50%;
   transform: translateY(-50%);
   font-size: .8rem;
-  color: #6b7790;
+  color: var(--ow-side-muted);
 }
 .app-sidebar__search input {
   width: 100%;
   height: 36px;
   padding: 0 .75rem 0 2.1rem;
   border-radius: var(--ow-radius-sm);
-  border: 1px solid rgba(255, 255, 255, .08);
-  background: rgba(255, 255, 255, .05);
-  color: #e6ebf5;
+  border: 1px solid var(--ow-side-border);
+  background: var(--ow-side-input-bg);
+  color: var(--ow-side-text-strong);
   font-size: .85rem;
   outline: none;
   transition: border-color .15s, background-color .15s;
 }
-.app-sidebar__search input::placeholder { color: #6b7790; }
+.app-sidebar__search input::placeholder { color: var(--ow-side-muted); }
 .app-sidebar__search input:focus {
   border-color: rgba(245, 179, 1, .6);
-  background: rgba(255, 255, 255, .08);
+  background: var(--ow-side-input-focus-bg);
 }
 
 .app-sidebar__nav {
@@ -91,7 +93,7 @@
   padding: .25rem .75rem 1rem;
 }
 .app-sidebar__nav::-webkit-scrollbar { width: 6px; }
-.app-sidebar__nav::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .1); border-radius: 6px; }
+.app-sidebar__nav::-webkit-scrollbar-thumb { background: var(--ow-side-scrollbar); border-radius: 6px; }
 
 .app-sidebar__section { margin-top: 1rem; }
 
@@ -101,7 +103,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: .08em;
-  color: #5f6b84;
+  color: var(--ow-side-muted);
 }
 
 .app-sidebar__link {
@@ -125,15 +127,16 @@
   opacity: .85;
 }
 .app-sidebar__link:hover {
-  background: rgba(255, 255, 255, .05);
-  color: #fff;
+  background: var(--ow-side-hover);
+  color: var(--ow-side-text-strong);
   text-decoration: none;
 }
 .app-sidebar__link.is-active {
-  background: rgba(245, 179, 1, .12);
+  background: var(--ow-side-active-bg);
+  font-weight: 600;
   color: var(--ow-side-text-active);
 }
-.app-sidebar__link.is-active i { color: var(--ow-accent); opacity: 1; }
+.app-sidebar__link.is-active i { color: var(--ow-side-active-icon); opacity: 1; }
 .app-sidebar__link.is-active::before {
   content: "";
   position: absolute;
@@ -148,7 +151,7 @@
 .app-sidebar__empty {
   padding: 1rem .75rem;
   font-size: .85rem;
-  color: #6b7790;
+  color: var(--ow-side-muted);
 }
 
 .app-sidebar__user {
@@ -156,18 +159,18 @@
   align-items: center;
   gap: .7rem;
   padding: .9rem 1rem;
-  border-top: 1px solid rgba(255, 255, 255, .06);
+  border-top: 1px solid var(--ow-side-border);
 }
 .app-sidebar__user-info { flex: 1; min-width: 0; }
 .app-sidebar__user-name {
-  color: #e6ebf5;
+  color: var(--ow-side-text-strong);
   font-size: .82rem;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.app-sidebar__user-role { font-size: .72rem; color: #6b7790; }
+.app-sidebar__user-role { font-size: .72rem; color: var(--ow-side-muted); }
 
 .app-sidebar-backdrop { display: none; }
 
@@ -202,11 +205,11 @@
 .app-icon-btn:hover { background: var(--ow-surface-muted); color: var(--ow-text); }
 .app-icon-btn:focus-visible { outline: 0; box-shadow: var(--ow-focus); }
 .app-icon-btn--dark {
-  border-color: rgba(255, 255, 255, .08);
+  border-color: var(--ow-side-border);
   background: transparent;
   color: var(--ow-side-text);
 }
-.app-icon-btn--dark:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.app-icon-btn--dark:hover { background: var(--ow-side-hover); color: var(--ow-side-text-strong); }
 
 /* ---------- Main column ---------- */
 

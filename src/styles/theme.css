@@ -36,11 +36,20 @@
   --ow-info: #0891b2;
   --ow-info-soft: #e0f4f8;
 
-  /* sidebar */
-  --ow-side-bg: #0b1324;
-  --ow-side-bg-2: #111b31;
-  --ow-side-text: #a7b1c6;
-  --ow-side-text-active: #ffffff;
+  /* sidebar (light: white panel, dark text) */
+  --ow-side-bg: #ffffff;
+  --ow-side-bg-2: #fbfcfe;
+  --ow-side-border: #e6eaf1;
+  --ow-side-text: #4b5872;
+  --ow-side-text-strong: #0f172a;
+  --ow-side-text-active: #0f172a;
+  --ow-side-muted: #8a96ab;
+  --ow-side-hover: #f2f5f9;
+  --ow-side-input-bg: #f5f7fb;
+  --ow-side-input-focus-bg: #ffffff;
+  --ow-side-active-bg: rgba(245, 179, 1, .16);
+  --ow-side-active-icon: #c98a00;
+  --ow-side-scrollbar: #d7dde7;
   --ow-side-width: 260px;
 
   --ow-topbar-h: 64px;
@@ -86,8 +95,20 @@
   --ow-info: #22b8cf;
   --ow-info-soft: rgba(34, 184, 207, .15);
 
+  /* sidebar (dark: navy panel, light text) */
   --ow-side-bg: #070c17;
   --ow-side-bg-2: #0b1222;
+  --ow-side-border: rgba(255, 255, 255, .06);
+  --ow-side-text: #a7b1c6;
+  --ow-side-text-strong: #ffffff;
+  --ow-side-text-active: #ffffff;
+  --ow-side-muted: #6b7790;
+  --ow-side-hover: rgba(255, 255, 255, .05);
+  --ow-side-input-bg: rgba(255, 255, 255, .05);
+  --ow-side-input-focus-bg: rgba(255, 255, 255, .08);
+  --ow-side-active-bg: rgba(245, 179, 1, .12);
+  --ow-side-active-icon: var(--ow-accent);
+  --ow-side-scrollbar: rgba(255, 255, 255, .1);
 
   --ow-shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
   --ow-shadow: 0 1px 3px rgba(0, 0, 0, .35), 0 6px 16px rgba(0, 0, 0, .25);
