@@ -86,6 +86,21 @@ const deviceApiSlice = apiSlice.injectEndpoints({
             }),
             extraOptions: { noReauthOn401: true }
         }),
+        // Move meters to another block (same merchant only). imeis: "a,b,c" or a list, up to 500.
+        // Optional from_block_reference only moves meters currently in that block.
+        // Response data: { target_block, moved: [{imei, from_block_id, to_block_id}],
+        //                  skipped: [{imei, reason}], not_found: [imei] }
+        moveDevicesToBlock: builder.mutation({
+            query: ({ imeis, block_reference, from_block_reference })=>({
+                url: '/admin/device/move_block',
+                method: 'PUT',
+                body: {
+                    imeis,
+                    block_reference,
+                    ...(from_block_reference ? { from_block_reference } : {})
+                }
+            })
+        }),
         // Alarms for all devices between two dates (YYYY-MM-DD); filter by imei on the client.
         getAlarms: builder.query({
             query: ({ from, to })=>({
@@ -107,5 +122,6 @@ export const {
     useSearchDeviceQuery,
     useEnableDeviceMutation,
     useDisableDeviceMutation,
+    useMoveDevicesToBlockMutation,
     useGetAlarmsQuery
 } = deviceApiSlice;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {useGetDevicePageQuery, useCreateDeviceMutation, useEditDeviceMutation, useDeleteDeviceMutation} from './deviceApiSlice';
 import {useGetDeviceTypesQuery} from './deviceTypeApiSlice';
 import {useGetMerchantsQuery} from '../merchants/merchantApiSlice';
@@ -8,6 +8,7 @@ import Swal from 'sweetalert2';
 import ProgressSpinner from '../../../../components/ProgressSpinner';
 import { useNavigate } from 'react-router-dom';
 import { useMeterPower } from './useMeterPower';
+import MoveToBlockModal from './MoveToBlockModal';
 import { getLastOnline, isOnlineAt, timeAgo, formatDateTime } from './meterTime';
 
 const PAGE_SIZES = [10, 20, 50, 100, 200];
@@ -62,6 +63,13 @@ const Device = (props)=>{
     const [createDevice] = useCreateDeviceMutation();
     const [editDevice] = useEditDeviceMutation();
     const [deleteDevice] = useDeleteDeviceMutation();
+
+    // ---- selection (kept across pages and searches) + move to block ----
+    // selected: { [imei]: { imei, merchant_id, block_id } }
+    const [selected,setSelected] = useState({});
+    const [moveModal,setMoveModal] = useState({ show: false, imeis: [], merchantId: null });
+    const selectAllRef = useRef(null);
+    const selectedList = Object.values(selected);
     const { setEnabled, busy: togglingEnabled } = useMeterPower();
 
     // Enable / disable a meter (its admin state), then reload the current page.
@@ -139,6 +147,62 @@ const Device = (props)=>{
     };
 
     const hasFilters = searchText || filterByMerchant || filterByBlock || filterByType;
+
+    const blockName = (id)=>(blocks || []).find((b)=>String(b.id) === String(id))?.name;
+
+    const pageSelectedCount = allDevice.filter((x)=>selected[x.imei]).length;
+    const pageAllSelected = allDevice.length > 0 && pageSelectedCount === allDevice.length;
+
+    useEffect(()=>{
+        if (selectAllRef.current) {
+            selectAllRef.current.indeterminate = pageSelectedCount > 0 && !pageAllSelected;
+        }
+    },[pageSelectedCount, pageAllSelected]);
+
+    const toggleSelect = (device)=>{
+        setSelected((prev)=>{
+            const next = { ...prev };
+            if (next[device.imei]) delete next[device.imei];
+            else next[device.imei] = { imei: device.imei, merchant_id: device.merchant_id, block_id: device.block_id };
+            return next;
+        });
+    };
+
+    const toggleSelectPage = ()=>{
+        setSelected((prev)=>{
+            const next = { ...prev };
+            if (pageAllSelected) {
+                allDevice.forEach((x)=>{ delete next[x.imei]; });
+            } else {
+                allDevice.forEach((x)=>{ next[x.imei] = { imei: x.imei, merchant_id: x.merchant_id, block_id: x.block_id }; });
+            }
+            return next;
+        });
+    };
+
+    const clearSelection = ()=>setSelected({});
+
+    // Open the move form with the ticked meters, or empty for pasting IMEIs.
+    const openMoveModal = (imeis)=>{
+        let merchantId = null;
+        if (imeis.length) {
+            // All ticked meters belong to one merchant: only offer that merchant's blocks.
+            const merchantIds = new Set(imeis.map((imei)=>String(selected[imei]?.merchant_id ?? '')));
+            const only = [...merchantIds][0];
+            if (merchantIds.size === 1 && only) merchantId = only;
+        }
+        setMoveModal({ show: true, imeis, merchantId });
+    };
+
+    const handleMoved = (data)=>{
+        const moved = new Set((data?.moved || []).map((m)=>String(m.imei)));
+        setSelected((prev)=>{
+            const next = { ...prev };
+            Object.keys(next).forEach((imei)=>{ if (moved.has(String(imei))) delete next[imei]; });
+            return next;
+        });
+        refetchDevice();
+    };
 
 
     const handleShowEditModal = (data)=>{
@@ -355,16 +419,46 @@ const Device = (props)=>{
                             </div>
                          </div>
 
-                         <button className='btn btn-primary action-btn' style={{width:'100px'}} onClick={handleShowAddModal}>
-                            <i className='fa fa-plus'></i> Add
-                         </button>
+                         <div className="action-btn ow-header-actions">
+                            <button className='btn btn-secondary' onClick={()=>openMoveModal([])}>
+                                <i className='fas fa-exchange-alt'></i> Move by IMEI
+                            </button>
+                            <button className='btn btn-primary' onClick={handleShowAddModal}>
+                                <i className='fa fa-plus'></i> Add
+                            </button>
+                         </div>
+                         {selectedList.length > 0 && (
+                            <div className="ow-bulkbar">
+                                <span className="ow-bulkbar__count">
+                                    <b>{selectedList.length}</b> meter{selectedList.length > 1 ? 's' : ''} selected
+                                    {selectedList.length > pageSelectedCount ? <span className="ow-muted"> ({selectedList.length - pageSelectedCount} on other pages)</span> : null}
+                                </span>
+                                <button className="btn btn-sm btn-link" onClick={clearSelection}>Clear</button>
+                                <button className="btn btn-sm btn-primary" onClick={()=>openMoveModal(selectedList.map((x)=>x.imei))}>
+                                    <i className="fas fa-exchange-alt" /> Move to block
+                                </button>
+                            </div>
+                         )}
                     </div>
                     <div className={`card-body table-container ${isDeviceFetching && !isDeviceLoading ? 'is-refreshing' : ''}`}>
                          <table className="table table-hashed">
                              <thead>
                                 <tr>
+                                    <th className="ow-check-cell">
+                                        <input
+                                            type="checkbox"
+                                            className="ow-check"
+                                            ref={selectAllRef}
+                                            checked={pageAllSelected}
+                                            disabled={!allDevice.length}
+                                            onChange={toggleSelectPage}
+                                            aria-label="Select all meters on this page"
+                                            title="Select all meters on this page"
+                                        />
+                                    </th>
                                     <th>#</th>
                                     <th>Imei</th>
+                                    <th>Block</th>
                                     <th>Type</th>
                                     <th>Last online</th>
                                     <th>Supply</th>
@@ -375,23 +469,33 @@ const Device = (props)=>{
                              <tbody>
                                  {
                                     isDeviceLoading
-                                    ? <tr><td colSpan={7} className="ow-table-empty">Loading devices…</td></tr>
+                                    ? <tr><td colSpan={9} className="ow-table-empty">Loading devices…</td></tr>
                                     : isDeviceError && !allDevice.length
-                                    ? <tr><td colSpan={7} className="ow-table-empty">Could not load devices. <button className="btn btn-link p-0" onClick={refetchDevice}>Try again</button></td></tr>
+                                    ? <tr><td colSpan={9} className="ow-table-empty">Could not load devices. <button className="btn btn-link p-0" onClick={refetchDevice}>Try again</button></td></tr>
                                     : !allDevice.length
-                                    ? <tr><td colSpan={7} className="ow-table-empty">{hasFilters ? 'No devices match these filters.' : 'No devices yet.'}</td></tr>
+                                    ? <tr><td colSpan={9} className="ow-table-empty">{hasFilters ? 'No devices match these filters.' : 'No devices yet.'}</td></tr>
                                     : allDevice.map((x,y)=>{
                                       const data = parseData(x?.data);
                                       const lastOnline = getLastOnline(x);
                                       const online = isOnlineAt(lastOnline);
                                       return (
-                                      <tr key={x.id ?? x.imei}>
+                                      <tr key={x.id ?? x.imei} className={selected[x.imei] ? 'is-selected' : ''}>
+                                          <td className="ow-check-cell">
+                                              <input
+                                                  type="checkbox"
+                                                  className="ow-check"
+                                                  checked={!!selected[x.imei]}
+                                                  onChange={()=>toggleSelect(x)}
+                                                  aria-label={`Select ${x.imei}`}
+                                              />
+                                          </td>
                                           <td>{firstRow + y}</td>
                                           <td>
                                               <a href={'/dashboard/device_detail/'+x.imei} onClick={(e)=>{ e.preventDefault(); navigate('/dashboard/device_detail/'+x.imei); }}>
                                                   {String(x.imei).substring(0,16)}
                                               </a>
                                           </td>
+                                          <td>{blockName(x.block_id) || <span className="ow-muted">—</span>}</td>
                                           <td>{deviceTypes?.[x?.device_type] || typeOptions.find(t=>String(t.id)===String(x?.device_type))?.name || x?.device_type}</td>
                                           <td title={formatDateTime(lastOnline)}>
                                               <span className={`ow-dot ${online ? 'ow-dot--online' : ''}`} />
@@ -468,6 +572,16 @@ const Device = (props)=>{
                 </div>
            </div>
 
+
+           <MoveToBlockModal
+                show={moveModal.show}
+                onHide={()=>setMoveModal((m)=>({ ...m, show: false }))}
+                initialImeis={moveModal.imeis}
+                merchantId={moveModal.merchantId}
+                blocks={blocks}
+                merchants={merchantsData?.data || []}
+                onDone={handleMoved}
+           />
 
            <Modal show={showAddDeviceModal} onHide={handleHideAddModal}>
                 <Modal.Header closeButton>

@@ -679,3 +679,32 @@ textarea.form-control { height: auto; }
 .ow-bulkbar .btn-link { color: var(--ow-text-muted); }
 
 .ow-swal-list { text-align: left; margin: .25rem auto .75rem; padding-left: 1.25rem; max-width: 360px; font-size: .9rem; }
+
+/* ---------- Header with several action buttons ---------- */
+.app-content .card-header > .ow-header-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.ow-muted { color: var(--ow-text-muted); }
+.ow-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85rem; }
+
+/* ---------- Move to block result ---------- */
+.ow-move-result__stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; margin-bottom: 1rem; }
+.ow-move-result__stats > div {
+  display: flex; flex-direction: column; align-items: center; gap: .15rem;
+  padding: .85rem .5rem; border-radius: var(--ow-radius-sm); background: var(--ow-surface-muted);
+}
+.ow-move-result__stats b { font-size: 1.5rem; line-height: 1; }
+.ow-move-result__stats span { font-size: .78rem; color: var(--ow-text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.ow-move-result__stats .is-success b { color: var(--ow-success); }
+.ow-move-result__stats .is-warning b { color: var(--ow-warning); }
+.ow-move-result__stats .is-danger b { color: var(--ow-danger); }
+.ow-move-result__target { margin: 0 0 1rem; color: var(--ow-text-muted); }
+.ow-move-result__target b { color: var(--ow-text); }
+.ow-move-result h6 { margin: 1rem 0 .4rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--ow-text-muted); }
+.ow-move-result__list { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow: auto; border: 1px solid var(--ow-border); border-radius: var(--ow-radius-sm); }
+.ow-move-result__list li { display: flex; justify-content: space-between; gap: 1rem; padding: .45rem .75rem; font-size: .85rem; border-bottom: 1px solid var(--ow-border); }
+.ow-move-result__list li:last-child { border-bottom: 0; }
+.ow-move-result__list span { color: var(--ow-text-muted); text-align: right; }
+.ow-move-result__codes { display: flex; flex-wrap: wrap; gap: .35rem; margin: .4rem 0 0; max-height: 160px; overflow: auto; }
+.ow-move-result code, .ow-move-result__codes code {
+  padding: .1rem .4rem; border-radius: 6px; background: var(--ow-surface-muted); color: var(--ow-text); font-size: .8rem;
+}
+.ow-move-result details summary { cursor: pointer; margin-top: 1rem; color: var(--ow-text-muted); font-size: .85rem; }
