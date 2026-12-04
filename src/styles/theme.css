@@ -649,3 +649,33 @@ textarea.form-control { height: auto; }
   animation: ow-cmd-spin .8s linear infinite;
 }
 @keyframes ow-cmd-spin { to { transform: rotate(360deg); } }
+
+/* ---------- Row selection + bulk actions ---------- */
+.app-content .table th.ow-check-cell,
+.app-content .table td.ow-check-cell { width: 44px; text-align: center; padding-left: .75rem; padding-right: .25rem; }
+.ow-check {
+  width: 16px; height: 16px;
+  accent-color: var(--ow-primary);
+  cursor: pointer;
+  vertical-align: middle;
+}
+.ow-check:disabled { cursor: not-allowed; opacity: .35; }
+.app-content .table tbody tr.is-selected > td { background: var(--ow-primary-soft); }
+
+.ow-bulkbar {
+  order: 4;
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .75rem;
+  padding: .5rem .75rem;
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius-sm);
+  background: var(--ow-surface-muted);
+}
+.ow-bulkbar__count { flex: 1; font-size: .875rem; color: var(--ow-text-muted); }
+.ow-bulkbar__count b { color: var(--ow-text); }
+.ow-bulkbar .btn-link { color: var(--ow-text-muted); }
+
+.ow-swal-list { text-align: left; margin: .25rem auto .75rem; padding-left: 1.25rem; max-width: 360px; font-size: .9rem; }

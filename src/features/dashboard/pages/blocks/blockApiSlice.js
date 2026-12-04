@@ -29,10 +29,23 @@ const blockApiSlice = apiSlice.injectEndpoints({
                 body: {...credentials}
             })
         }),
+        // Every block, each with device_count (devices in the block). Optional merchant_id filter.
         getBlocks: builder.query({
             query: (credentials)=>({
-                url: '/admin/block/read',
+                url: credentials?.merchant_id
+                    ? `/admin/block/read?merchant_id=${encodeURIComponent(credentials.merchant_id)}`
+                    : '/admin/block/read',
                 method: 'GET'
+            })
+        }),
+        // Delete many blocks: { ids: [12, 15] } -> data: { deleted, skipped, not_found }.
+        // Only empty blocks are deleted; blocks that still have devices come back in skipped.
+        // POST rather than DELETE, because some proxies drop the body of a DELETE.
+        bulkDeleteBlocks: builder.mutation({
+            query: ({ ids })=>({
+                url: '/admin/block/bulk_delete',
+                method: 'POST',
+                body: { ids }
             })
         }),
         getBlock: builder.query({
@@ -61,6 +74,7 @@ export const {
     useCreateBlockMutation,
     useEditBlockMutation,
     useDeleteBlockMutation,
+    useBulkDeleteBlocksMutation,
     useGetBlocksQuery,
     useGetBlockQuery,
     useSearchBlockQuery,

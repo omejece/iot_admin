@@ -2,8 +2,8 @@
 
 
 
-import { useEffect, useState } from 'react';
-import {useGetBlocksQuery, useCreateBlockMutation, useEditBlockMutation, useDeleteBlockMutation} from './blockApiSlice'; 
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {useGetBlocksQuery, useCreateBlockMutation, useEditBlockMutation, useDeleteBlockMutation, useBulkDeleteBlocksMutation} from './blockApiSlice';
 import {useGetMerchantsQuery} from '../merchants/merchantApiSlice';
 import { useSelector } from 'react-redux';
 import { Modal, Button, Form,Dropdown } from 'react-bootstrap';
@@ -21,6 +21,7 @@ const Block = (props)=>{
     const [createBlock,{isSuccess:isBlockSaveSuccess,isError: isBlockErrorSave}] = useCreateBlockMutation();
     const [editBlock,{isSuccess:isBlockUpdateSuccess,isError: isBlockErrorUpdate}] = useEditBlockMutation();
     const [deleteBlock,{isSuccess:isBlockDeleteSuccess,isError: isBlockErrorDelete}] = useDeleteBlockMutation();
+    const [bulkDeleteBlocks,{isLoading: isBulkDeleting}] = useBulkDeleteBlocksMutation();
 
 
 
@@ -31,6 +32,8 @@ const Block = (props)=>{
     const [showSpinner,setShowSpinner] = useState(false);
 
     const [filterByName,setFilterByName] = useState("");
+    const [selectedIds,setSelectedIds] = useState([]);
+    const selectAllRef = useRef(null);
 
     
     const [name,setName] = useState("");
@@ -162,7 +165,7 @@ const Block = (props)=>{
 
     const handleDeleteItem = async(data)=>{
           Swal.fire({
-             title: `You are about to delete ${data.imei}`,
+             title: `You are about to delete ${data.name}`,
              text:'Are you sure you want to delete this Block',
              icon: 'warning',
              showCancelButton: false,
@@ -199,6 +202,111 @@ const Block = (props)=>{
     }
 
 
+    // device_count from /block/read; null if the backend doesn't send it.
+    const deviceCount = (block)=>{
+        const n = Number(block?.device_count);
+        return block?.device_count === undefined || block?.device_count === null || Number.isNaN(n) ? null : n;
+    };
+
+    // Only empty blocks can be deleted, so only they can be selected.
+    const selectableRows = useMemo(
+        ()=>(allBlock || []).filter((x)=>deviceCount(x) === 0),
+        [allBlock]
+    );
+    const totalDevices = useMemo(()=>{
+        const counts = (allBlock || []).map(deviceCount);
+        return counts.some((c)=>c === null) ? null : counts.reduce((a, b)=>a + b, 0);
+    },[allBlock]);
+    const emptyCount = selectableRows.length;
+    const selectedVisible = selectableRows.filter((x)=>selectedIds.includes(x.id)).length;
+    const allSelectableChecked = selectableRows.length > 0 && selectedVisible === selectableRows.length;
+
+    useEffect(()=>{
+        if (selectAllRef.current) {
+            selectAllRef.current.indeterminate = selectedVisible > 0 && !allSelectableChecked;
+        }
+    },[selectedVisible, allSelectableChecked]);
+
+    // Drop selections that are no longer shown or no longer empty (after a search or a reload).
+    useEffect(()=>{
+        const allowed = new Set(selectableRows.map((x)=>x.id));
+        setSelectedIds((prev)=>{
+            const next = prev.filter((id)=>allowed.has(id));
+            return next.length === prev.length ? prev : next;
+        });
+    },[selectableRows]);
+
+    const toggleSelect = (id)=>{
+        setSelectedIds((prev)=>prev.includes(id) ? prev.filter((x)=>x !== id) : [...prev, id]);
+    };
+
+    const toggleSelectAll = ()=>{
+        if (allSelectableChecked) {
+            const visible = new Set(selectableRows.map((x)=>x.id));
+            setSelectedIds((prev)=>prev.filter((id)=>!visible.has(id)));
+        } else {
+            setSelectedIds((prev)=>Array.from(new Set([...prev, ...selectableRows.map((x)=>x.id)])));
+        }
+    };
+
+    const clearSelection = ()=>setSelectedIds([]);
+
+    const escapeHtml = (v)=>String(v ?? '').replace(/[&<>"']/g, (c)=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+
+    const handleBulkDelete = async ()=>{
+        const ids = [...selectedIds];
+        if (!ids.length) return;
+        const names = (blocks?.data || []).filter((x)=>ids.includes(x.id)).map((x)=>x.name);
+        const preview = names.slice(0, 8).map((n)=>`<li>${escapeHtml(n)}</li>`).join('')
+            + (names.length > 8 ? `<li>…and ${names.length - 8} more</li>` : '');
+        const confirm = await Swal.fire({
+            title: `Delete ${ids.length} block${ids.length > 1 ? 's' : ''}?`,
+            html: `<ul class="ow-swal-list">${preview}</ul><p>This can't be undone.</p>`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Delete',
+            cancelButtonText: 'Cancel',
+            confirmButtonColor: '#dc2626',
+            reverseButtons: true,
+        });
+        if (!confirm.isConfirmed) return;
+
+        try {
+            const resp = await bulkDeleteBlocks({ ids }).unwrap();
+            if (resp?.success === false) throw Object.assign(new Error(resp.message), { data: resp });
+            const { deleted = [], skipped = [], not_found = [] } = resp?.data || {};
+            setSelectedIds((prev)=>prev.filter((id)=>!deleted.includes(id)));
+            refetchBlock();
+
+            const parts = [];
+            if (skipped.length) {
+                parts.push(`<p><b>Not deleted, still have devices:</b></p><ul class="ow-swal-list">${
+                    skipped.map((b)=>`<li>${escapeHtml(b.name || b.reference || b.id)}: ${b.device_count} device${b.device_count === 1 ? '' : 's'}</li>`).join('')
+                }</ul>`);
+            }
+            if (not_found.length) {
+                parts.push(`<p><b>Not found:</b> ${not_found.map(escapeHtml).join(', ')}</p>`);
+            }
+            Swal.fire({
+                title: deleted.length
+                    ? `${deleted.length} block${deleted.length > 1 ? 's' : ''} deleted`
+                    : 'No blocks deleted',
+                html: parts.join('') || escapeHtml(resp?.message || ''),
+                icon: deleted.length && !skipped.length && !not_found.length ? 'success' : (deleted.length ? 'info' : 'warning'),
+                timer: parts.length ? undefined : 2500,
+            });
+        } catch (err) {
+            const m = err?.data?.message;
+            Swal.fire({
+                title: 'Could not delete blocks',
+                text: err?.status === 403
+                    ? 'Your session has expired. Please sign in again.'
+                    : (typeof m === 'string' && m) || 'Nothing was deleted. Please try again.',
+                icon: 'error',
+            });
+        }
+    };
+
     const handleFilterData = (value)=>{
         setFilterByName(value);
         var filteredData = blocks.data.filter((x)=>{
@@ -220,85 +328,133 @@ const Block = (props)=>{
     return (
         <>
            <ProgressSpinner  show={showSpinner} />
-           <div className="container-fluid">
+           <div className="container-fluid ow-fill">
                 <div className="card">
                     <div className="card-header">
                          <h1 className="card-title">Blocks</h1>
                          <div className='row additional-option'>
                             <div className='col-md-8 col-lg-8 col-sm-12'>
-                                <div class="input-group">
-                                    <span class="input-group-prepend">
-                                        <i class="input-group-text">Filter by Name</i>
+                                <div className="input-group">
+                                    <span className="input-group-prepend">
+                                        <i className="input-group-text"><i className="fas fa-search" /></i>
                                     </span>
-                                    <input class="form-control" type="search" value={filterByName} onChange={(e)=>handleFilterData(e.target.value)} />
+                                    <input className="form-control" type="search" placeholder="Search by name" value={filterByName} onChange={(e)=>handleFilterData(e.target.value)} />
                                 </div>
                             </div>
                          </div>
                          <button className='btn btn-primary  action-btn' onClick={handleShowAddModal}>
                             <i className='fa fa-plus'></i> Add
                          </button>
+                         {selectedIds.length > 0 && (
+                            <div className="ow-bulkbar">
+                                <span className="ow-bulkbar__count">
+                                    <b>{selectedIds.length}</b> block{selectedIds.length > 1 ? 's' : ''} selected
+                                </span>
+                                <button className="btn btn-sm btn-link" onClick={clearSelection}>Clear</button>
+                                <button className="btn btn-sm btn-danger" onClick={handleBulkDelete} disabled={isBulkDeleting}>
+                                    <i className={`fas ${isBulkDeleting ? 'fa-spinner fa-spin' : 'fa-trash'}`} /> Delete selected
+                                </button>
+                            </div>
+                         )}
                     </div>
                     <div className="card-body table-container">
                          <table className="table table-bordered">
                              <thead>
                                 <tr>
+                                    <th className="ow-check-cell">
+                                        <input
+                                            type="checkbox"
+                                            className="ow-check"
+                                            ref={selectAllRef}
+                                            checked={allSelectableChecked}
+                                            disabled={!selectableRows.length}
+                                            onChange={toggleSelectAll}
+                                            aria-label="Select all empty blocks"
+                                            title={selectableRows.length ? "Select all empty blocks" : "No empty blocks to select"}
+                                        />
+                                    </th>
                                     <th>#</th>
                                     <th>Name</th>
                                     <th>Reference</th>
                                     <th>Power Source</th>
                                     <th>Capacity (KW)</th>
                                     <th>Address</th>
-                                    <th>Longitude</th>
-                                    <th>Latitude</th>
+                                    <th>Devices</th>
                                     <th></th>
                                 </tr>
                              </thead>
                              <tbody>
                                  {
-                                    allBlock?.length
-                                    ? allBlock.map((x,y)=>
-                                      <tr>
+                                    isBlockLoading
+                                    ? <tr><td colSpan={9} className="ow-table-empty">Loading blocks…</td></tr>
+                                    : !allBlock?.length
+                                    ? <tr><td colSpan={9} className="ow-table-empty">{filterByName ? 'No blocks match this search.' : 'No blocks yet.'}</td></tr>
+                                    : allBlock.map((x,y)=>{
+                                      const count = deviceCount(x);
+                                      const selectable = count === 0;
+                                      const checked = selectedIds.includes(x.id);
+                                      return (
+                                      <tr key={x.id ?? x.reference} className={checked ? 'is-selected' : ''}>
+                                          <td className="ow-check-cell">
+                                              <input
+                                                  type="checkbox"
+                                                  className="ow-check"
+                                                  checked={checked}
+                                                  disabled={!selectable}
+                                                  onChange={()=>toggleSelect(x.id)}
+                                                  aria-label={`Select ${x.name}`}
+                                                  title={selectable ? `Select ${x.name}` : `${x.name} has ${count} device${count === 1 ? '' : 's'}; move or delete them before deleting the block`}
+                                              />
+                                          </td>
                                           <td>{y + 1}</td>
                                           <td>{x.name}</td>
                                           <td>{x?.reference}</td>
                                           <td>{energySource[x?.data?.source] ? energySource[x?.data?.source] : 'No power'}</td>
                                           <td>{x?.capacity}</td>
                                           <td>{x?.address}</td>
-                                          <td>{x?.longitude}</td>
-                                          <td>{x?.latitude}</td>
+                                          <td>
+                                              {count === null
+                                                  ? <span className="ow-pill ow-pill--muted">—</span>
+                                                  : <span className={`ow-pill ${count > 0 ? 'ow-pill--info' : 'ow-pill--muted'}`}>{count}</span>}
+                                          </td>
                                           <td>
                                             <Dropdown>
-                                                <Dropdown.Toggle variant="default" id="dropdown-basic">
-                                                    <i style={{fontSize:'2opx'}}>...</i>
+                                                <Dropdown.Toggle variant="default" id={`block-actions-${x.id}`}>
+                                                    <i>...</i>
                                                 </Dropdown.Toggle>
 
                                                 <Dropdown.Menu>
-                                                    <Dropdown.Item href="#">
-                                                        <a href="#" onClick={()=>handleShowEditModal(x)} className="dropdown-item">
-                                                            <i className="fas fa-pen mr-2"></i> Update
-                                                        </a>
+                                                    <Dropdown.Item onClick={()=>handleShowEditModal(x)}>
+                                                        <i className="fas fa-pen mr-2"></i> Update
                                                     </Dropdown.Item>
-                                                    <Dropdown.Item href="#">
-                                                        <a href="#" onClick={()=>navigate('/dashboard/Block_detail/'+x.reference)} className="dropdown-item">
-                                                            <i className="fas fa-eye mr-2"></i> Detail
-                                                        </a>
+                                                    <Dropdown.Item onClick={()=>navigate('/dashboard/Block_detail/'+x.reference)}>
+                                                        <i className="fas fa-eye mr-2"></i> Detail
                                                     </Dropdown.Item>
-                                                    <Dropdown.Item href="#">
-                                                        <a href="#" onClick={()=>handleDeleteItem(x)} className="dropdown-item">
-                                                            <i className="fas fa-trash mr-2"></i> Trash
-                                                        </a>
+                                                    <Dropdown.Item onClick={()=>handleDeleteItem(x)}>
+                                                        <i className="fas fa-trash mr-2"></i> Trash
                                                     </Dropdown.Item>
                                                 </Dropdown.Menu>
-                                            </Dropdown>                                          
+                                            </Dropdown>
                                           </td>
                                       </tr>
-                                    )
-                                    :<></>
+                                      );
+                                    })
                                  }
                              </tbody>
                          </table>
                     </div>
-                    <div className="card-footer"></div>
+                    <div className="card-footer ow-pager">
+                        <div className="ow-pager__info">
+                            {allBlock?.length
+                                ? <>
+                                    <b>{allBlock.length}</b> block{allBlock.length === 1 ? '' : 's'}
+                                    {totalDevices !== null ? <> · <b>{totalDevices.toLocaleString()}</b> device{totalDevices === 1 ? '' : 's'}</> : null}
+                                    {emptyCount ? <> · {emptyCount} empty</> : null}
+                                  </>
+                                : (isBlockLoading ? 'Loading…' : 'No blocks')}
+                        </div>
+                        <div className="ow-pager__info">Only empty blocks can be selected for deletion.</div>
+                    </div>
                 </div>
            </div>
 
