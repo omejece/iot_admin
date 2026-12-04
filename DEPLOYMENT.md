@@ -10,7 +10,7 @@ The pipeline is in [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) an
 
 - **Lint errors** fail the run; warnings are allowed (there are many old `==` warnings).
 - **Tests** run with `--passWithNoTests`. Before adding tests, install `@testing-library/jest-dom`; `src/setupTests.js` imports it.
-- **Build** always uses the production API (`REACT_APP_ENV=production`).
+- **Build** always calls the live API at `http://66.29.130.36:5016/api/v2`. The address is fixed in the workflow, and a build step fails if the bundle contains a different one.
 
 ## One-time setup
 
@@ -80,12 +80,11 @@ Go to repository **Settings → Environments → New environment** and create on
 | `SSH_KNOWN_HOSTS` | output of `ssh-keyscan` above | recommended. Without it, the pipeline trusts whatever host key the server presents. |
 | `SSH_PORT` | `22` | no (default 22) |
 
-Then add these as **repository variables** under **Settings → Secrets and variables → Actions → Variables → New repository variable**. Don't put them on the `production` environment: the build job reads `API_URL_PRODUCTION` and doesn't use that environment.
+Optionally add this **repository variable** under **Settings → Secrets and variables → Actions → Variables → New repository variable**:
 
 | Variable | Example | Purpose |
 |---|---|---|
 | `SITE_URL` | `https://admin.owattspay.net` | After deploying, checks that the site and a deep link load. It's also shown as the environment's link. |
-| `API_URL_PRODUCTION` | `http://66.29.130.36:5016/api/v2` | API the build uses. When unset, the app's built-in default is used (`http://66.29.130.36:5016/api/v2`). |
 
 Optional, in the `production` environment:
 
@@ -100,6 +99,6 @@ Open **Actions → CI/CD**, pick the last good run on `main`, and choose **Re-ru
 
 ## Things to know
 
-- **HTTPS and the API.** If the admin site is served over `https://`, browsers block calls to the `http://` API (mixed content). Serve the API over HTTPS (for example `https://iot2.owattspay.net/api/v2` once its 403 is fixed) and set `API_URL_PRODUCTION` to it.
+- **HTTPS and the API.** If the admin site is served over `https://`, browsers block calls to the `http://` API (mixed content). Serve the API over HTTPS (for example `https://iot2.owattspay.net/api/v2` once its 403 is fixed) and change `REACT_APP_API_URL_PRODUCTION` and `API_URL` in `.github/workflows/ci-cd.yml` to it.
 - **Installing packages.** `.npmrc` sets `legacy-peer-deps=true` because `react-chartjs-2@5.2.0` declares React ≤ 18 while the app uses React 19. Upgrading `react-chartjs-2` to a release that supports React 19 would remove the need for it.
 - **Lock files.** The repo has both `package-lock.json` and `pnpm-lock.yaml`. CI uses npm, so keep `package-lock.json` up to date (`npm install`) when you change dependencies.

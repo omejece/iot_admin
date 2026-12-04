@@ -61,8 +61,24 @@ jobs:
           CI: false
           GENERATE_SOURCEMAP: false
           REACT_APP_ENV: production
-          # Optional repository variable; when unset the app's built-in production URL is used.
-          REACT_APP_API_URL_PRODUCTION: ${{ vars.API_URL_PRODUCTION }}
+          # The live API. Fixed here on purpose so no repository variable can change it.
+          REACT_APP_API_URL_PRODUCTION: http://66.29.130.36:5016/api/v2
+
+      - name: Show the API address in the build
+        run: |
+          echo "Expected: $API_URL"
+          if grep -rqF "$API_URL" build/static/js/; then
+            echo "The build calls $API_URL" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::The build does not contain $API_URL"
+            exit 1
+          fi
+          if grep -rqF "iot2.owattspay.net/api" build/static/js/; then
+            echo "::error::The build still references https://iot2.owattspay.net/api"
+            exit 1
+          fi
+        env:
+          API_URL: http://66.29.130.36:5016/api/v2
 
       - name: Keep the build
         uses: actions/upload-artifact@v4
