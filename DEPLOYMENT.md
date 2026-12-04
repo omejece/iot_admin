@@ -80,7 +80,7 @@ Go to repository **Settings → Environments → New environment** and create on
 | `SSH_KNOWN_HOSTS` | output of `ssh-keyscan` above | recommended. Without it, the pipeline trusts whatever host key the server presents. |
 | `SSH_PORT` | `22` | no (default 22) |
 
-Then add these **variables** (in the environment or under **Settings → Secrets and variables → Actions → Variables**):
+Then add these as **repository variables** under **Settings → Secrets and variables → Actions → Variables → New repository variable**. Don't put them on the `production` environment: the build job reads `API_URL_PRODUCTION` and doesn't use that environment.
 
 | Variable | Example | Purpose |
 |---|---|---|
