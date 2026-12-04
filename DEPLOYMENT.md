@@ -16,20 +16,25 @@ The pipeline is in [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) an
 
 ### 1. On the server
 
-Use a user that may write only to the site's folder, not root.
+The pipeline logs in with a **username and password**. Use a user that may write only to the site's folder, not root, and give it a long, unique password.
 
 ```bash
 # as root, on the server
-adduser --disabled-password deploy
+adduser deploy                            # set a strong password when asked
 mkdir -p /var/www/admin.owatts            # the site's own folder (DEPLOY_PATH)
 chown -R deploy:deploy /var/www/admin.owatts
 ```
 
-Make a key pair for GitHub Actions on your own machine, and allow it on the server:
+The server must accept password logins over SSH. In `/etc/ssh/sshd_config` (or a file in `/etc/ssh/sshd_config.d/`), make sure this is set, then reload SSH:
 
 ```bash
-ssh-keygen -t ed25519 -C "github-actions iot_admin" -f iot_admin_deploy -N ""
-# on the server: append iot_admin_deploy.pub to /home/deploy/.ssh/authorized_keys
+PasswordAuthentication yes
+# then: systemctl reload ssh   (or sshd, depending on the system)
+```
+
+To let the pipeline check it is talking to your server, get the server's host key from your own machine:
+
+```bash
 ssh-keyscan -p 22 66.29.130.36          # output = SSH_KNOWN_HOSTS below
 ```
 
@@ -70,7 +75,7 @@ Go to repository **Settings → Environments → New environment** and create on
 |---|---|---|
 | `SSH_HOST` | `66.29.130.36` | yes |
 | `SSH_USER` | `deploy` | yes |
-| `SSH_PRIVATE_KEY` | contents of `iot_admin_deploy` (the private key) | yes |
+| `SSH_PASSWORD` | the `deploy` user's password | yes |
 | `DEPLOY_PATH` | `/var/www/admin.owatts` | yes |
 | `SSH_KNOWN_HOSTS` | output of `ssh-keyscan` above | recommended. Without it, the pipeline trusts whatever host key the server presents. |
 | `SSH_PORT` | `22` | no (default 22) |

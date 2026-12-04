@@ -1,7 +1,8 @@
 # CI/CD for the Owatts IoT admin app (Create React App).
 #
 #   Every push and pull request to main: install, lint, test, build, keep the build as an artifact.
-#   Push to main (or "Run workflow"): deploy that build to the server over SSH with rsync.
+#   Push to main (or "Run workflow"): deploy that build to the server over SSH with rsync,
+#   logging in with a username and password (stored as GitHub secrets).
 #
 # Setup (secrets, variables, server) is described in DEPLOYMENT.md.
 
@@ -99,10 +100,10 @@ jobs:
 
       - name: Check deploy settings
         env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
         run: |
           missing=""
-          for name in SSH_HOST SSH_USER DEPLOY_PATH SSH_PRIVATE_KEY; do
+          for name in SSH_HOST SSH_USER SSH_PASSWORD DEPLOY_PATH; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           if [ -n "$missing" ]; then
@@ -116,12 +117,11 @@ jobs:
 
       - name: Set up SSH
         env:
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sshpass
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
           if [ -n "$SSH_KNOWN_HOSTS" ]; then
             printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           else
@@ -132,11 +132,16 @@ jobs:
 
       # New hashed assets go up first and index.html last, so visitors never get an index.html
       # pointing at files that aren't there yet; old files are removed only at the end.
+      # Logs in with username + password. sshpass -e reads the password from $SSHPASS,
+      # so it never appears on the command line or in the logs.
       - name: Upload
+        env:
+          SSHPASS: ${{ secrets.SSH_PASSWORD }}
         run: |
-          SSH="ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes"
+          SSH="sshpass -e ssh -p $SSH_PORT -o StrictHostKeyChecking=yes -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive -o NumberOfPasswordPrompts=1"
           DEST="$SSH_USER@$SSH_HOST:${DEPLOY_PATH%/}/"
-          $SSH "$SSH_USER@$SSH_HOST" "mkdir -p '${DEPLOY_PATH%/}'"
+          $SSH "$SSH_USER@$SSH_HOST" "mkdir -p '${DEPLOY_PATH%/}'" \
+            || { echo "::error::Could not log in to $SSH_HOST as $SSH_USER. Check SSH_USER / SSH_PASSWORD, and that the server allows password login (PasswordAuthentication yes)."; exit 1; }
           rsync -rlz --checksum -e "$SSH" --exclude 'index.html' build/ "$DEST"
           rsync -rlz --checksum -e "$SSH" build/index.html "$DEST"
           rsync -rlz --checksum -e "$SSH" --delete-after --exclude '.well-known/' build/ "$DEST"
@@ -151,7 +156,3 @@ jobs:
           curl -fsS --retry 3 "${SITE_URL%/}/dashboard/devices" | grep -q 'id="root"' \
             || { echo "::error::Deep links return an error; set up the index.html fallback (DEPLOYMENT.md)"; exit 1; }
           echo "Site is up: $SITE_URL" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Remove SSH key
-        if: always()
-        run: rm -f ~/.ssh/deploy_key
