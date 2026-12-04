@@ -1,87 +1,83 @@
-
-
-.home{
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    position: relative !important;
-    align-items: center;
-    height: 90vh;
-    overflow-y: auto;
-    padding-right: 2rem;
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
 }
 
+/* ---------- Stat cards ---------- */
 
-.home > .detail-summary{
-    display: grid;
-    width: 100%;
-    grid-template-columns: 1fr 1fr 1fr 1fr;
-    gap: 2rem;
-    position: relative;
+.home > .detail-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.25rem;
 }
 
-.detail-summary > .info-box{
-    height: 150px;
+.detail-summary > .info-box {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 1.25rem;
+  background: var(--ow-surface);
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius);
+  box-shadow: var(--ow-shadow-sm);
+  transition: box-shadow .2s, transform .2s;
+}
+.detail-summary > .info-box:hover { box-shadow: var(--ow-shadow); transform: translateY(-1px); }
+
+.detail-summary .info-box-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 1.15rem;
+  box-shadow: none !important;
+}
+/* soft-tinted icon tiles instead of solid AdminLTE colours */
+.detail-summary .info-box-icon.bg-info    { background: var(--ow-primary-soft) !important; color: var(--ow-primary) !important; }
+.detail-summary .info-box-icon.bg-danger  { background: var(--ow-danger-soft) !important;  color: var(--ow-danger) !important; }
+.detail-summary .info-box-icon.bg-success { background: var(--ow-success-soft) !important; color: var(--ow-success) !important; }
+.detail-summary .info-box-icon.bg-warning { background: var(--ow-accent-soft) !important;  color: #b98400 !important; }
+
+.detail-summary .info-box-content { padding: 0; line-height: 1.2; }
+.detail-summary .info-box-text {
+  font-size: .8125rem;
+  font-weight: 500;
+  color: var(--ow-text-muted);
+  text-transform: none;
+}
+.detail-summary .info-box-number {
+  margin-top: .3rem;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  color: var(--ow-text);
+}
+.detail-summary .info-box-number small { font-size: .9rem; font-weight: 500; color: var(--ow-text-muted); }
+
+/* ---------- Chart grid ---------- */
+
+.body-content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  width: 100%;
+}
+.body-content > .card { margin: 0; }
+.content-box:last-of-type { grid-column: span 2; }
+
+@media (max-width: 1200px) {
+  .home > .detail-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-
-.body-content{
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1rem;
-    width: 100%;
-}
-
-.active-menu:hover{
-    cursor: pointer;
-}
-
-.active-menu{
-    background-color: #D4B309;
-}
-
-
-.additional-option{
-    display: flex !important;
-}
-
-
-.content-box:last-of-type {
-    grid-column: span 2;
-}
-
-
-
-
-
-
-@media screen and (max-width: 768px){
-
-    .home{
-        padding-right: 0rem;
-    }
-
-    .home > .detail-summary{
-        display: grid;
-        width: 100%;
-        grid-template-columns: 1fr;
-        gap: 0.5rem;
-        position: relative;
-    }
-    
-    .detail-summary > .info-box{
-        height: 100px;
-    }
-    
-    
-    .body-content{
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 0.5rem;
-        width: 100%;
-    }
-
-
-
-
+@media (max-width: 768px) {
+  .home > .detail-summary { grid-template-columns: 1fr; gap: .75rem; }
+  .body-content { grid-template-columns: 1fr; gap: .75rem; }
+  .content-box:last-of-type { grid-column: auto; }
 }

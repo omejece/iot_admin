@@ -162,19 +162,9 @@ const BlockDetail = (props)=>{
                 {
                 label: 'Energy Distribution',
                 data: [sumGrid, sumGen, sumSolar, sumBattery],
-                backgroundColor: [
-                    'maroon',
-                    'blue',
-                    'green',
-                    'yellow'
-                ],
-                borderColor: [
-                    'maroon',
-                    'blue',
-                    'green',
-                    'yellow'
-                ],
-                borderWidth: 1,
+                backgroundColor: ['#1f6feb', '#f5b301', '#12a150', '#8b5cf6'],
+                borderColor: '#ffffff',
+                borderWidth: 2,
                 },
             ],
         });
@@ -242,19 +232,9 @@ const BlockDetail = (props)=>{
             {
             label: 'Energy Distribution',
             data: [300, 150, 100, 70],
-            backgroundColor: [
-                'maroon',
-                'blue',
-                'green',
-                'yellow'
-            ],
-            borderColor: [
-                'maroon',
-                'blue',
-                'green',
-                'yellow'
-            ],
-            borderWidth: 1,
+            backgroundColor: ['#1f6feb', '#f5b301', '#12a150', '#8b5cf6'],
+            borderColor: '#ffffff',
+            borderWidth: 2,
             },
         ],
     });
@@ -931,8 +911,8 @@ const BlockDetail = (props)=>{
                                                                         <td>{y + 1}</td>
                                                                         <td>{x.imei.substring(0,16)}</td>
                                                                         <td>{deviceTypes[x?.device_type]}</td>
-                                                                        <td>{x?.data?.output == 0 ? "Onn" : "Off" }</td>
-                                                                        <td>{x?.data?.disabled == 1 ? "Disable" : "Active" }</td>
+                                                                        <td>{x?.data?.output == 0 ? <span className="ow-pill ow-pill--success">On</span> : <span className="ow-pill ow-pill--muted">Off</span>}</td>
+                                                                        <td>{x?.data?.disabled == 1 ? <span className="ow-pill ow-pill--danger">Disabled</span> : <span className="ow-pill ow-pill--success">Active</span>}</td>
                                                                         <td>
                                                                             <button onClick={()=>navigate('/dashboard/device_detail/'+x.imei)} className="btn btn-primary">
                                                                                 <i className="fa fa-eye"></i>

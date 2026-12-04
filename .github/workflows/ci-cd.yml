@@ -1,0 +1,157 @@
+# CI/CD for the Owatts IoT admin app (Create React App).
+#
+#   Every push and pull request to main: install, lint, test, build, keep the build as an artifact.
+#   Push to main (or "Run workflow"): deploy that build to the server over SSH with rsync.
+#
+# Setup (secrets, variables, server) is described in DEPLOYMENT.md.
+
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "20"
+
+jobs:
+  build:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      # .npmrc sets legacy-peer-deps (react-chartjs-2 5.2 declares React <= 18; the app uses 19).
+      - name: Install dependencies
+        run: npm ci
+
+      # Errors fail the run; warnings are reported but allowed. src/assets is vendored AdminLTE code.
+      - name: Lint
+        run: npx eslint src --ext .js,.jsx --ignore-pattern "src/assets/**" --quiet
+
+      - name: Test
+        run: npx react-scripts test --watchAll=false --passWithNoTests
+        env:
+          CI: true
+
+      - name: Build
+        run: npm run build
+        env:
+          # With CI=true react-scripts turns every lint warning into a build error; the
+          # Lint step above already fails on real errors.
+          CI: false
+          GENERATE_SOURCEMAP: false
+          REACT_APP_ENV: production
+          # Optional repository variable; when unset the app's built-in production URL is used.
+          REACT_APP_API_URL_PRODUCTION: ${{ vars.API_URL_PRODUCTION }}
+
+      - name: Keep the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-app-build
+          path: build/
+          include-hidden-files: true # public/.htaccess
+          retention-days: 30
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to server
+    needs: build
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - name: Get the build
+        uses: actions/download-artifact@v4
+        with:
+          name: admin-app-build
+          path: build
+
+      - name: Check deploy settings
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          missing=""
+          for name in SSH_HOST SSH_USER DEPLOY_PATH SSH_PRIVATE_KEY; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets for the production environment:$missing (see DEPLOYMENT.md)"
+            exit 1
+          fi
+          case "$DEPLOY_PATH" in
+            /|/home|/home/|/var|/var/|/var/www|/var/www/) echo "::error::DEPLOY_PATH '$DEPLOY_PATH' is too broad; use the site's own folder"; exit 1 ;;
+          esac
+          test -f build/index.html
+
+      - name: Set up SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::SSH_KNOWN_HOSTS is not set; trusting the host key the server presents now."
+            ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" > ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      # New hashed assets go up first and index.html last, so visitors never get an index.html
+      # pointing at files that aren't there yet; old files are removed only at the end.
+      - name: Upload
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy_key -p $SSH_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes"
+          DEST="$SSH_USER@$SSH_HOST:${DEPLOY_PATH%/}/"
+          $SSH "$SSH_USER@$SSH_HOST" "mkdir -p '${DEPLOY_PATH%/}'"
+          rsync -rlz --checksum -e "$SSH" --exclude 'index.html' build/ "$DEST"
+          rsync -rlz --checksum -e "$SSH" build/index.html "$DEST"
+          rsync -rlz --checksum -e "$SSH" --delete-after --exclude '.well-known/' build/ "$DEST"
+          echo "Deployed ${GITHUB_SHA::7} to $SSH_HOST:$DEPLOY_PATH" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the site
+        if: env.SITE_URL != ''
+        run: |
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$SITE_URL" -o page.html
+          grep -q 'id="root"' page.html || { echo "::error::$SITE_URL did not return the app"; exit 1; }
+          # a deep link must also return the app (server falls back to index.html)
+          curl -fsS --retry 3 "${SITE_URL%/}/dashboard/devices" | grep -q 'id="root"' \
+            || { echo "::error::Deep links return an error; set up the index.html fallback (DEPLOYMENT.md)"; exit 1; }
+          echo "Site is up: $SITE_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

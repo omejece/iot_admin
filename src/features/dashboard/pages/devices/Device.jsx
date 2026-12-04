@@ -1,9 +1,5 @@
-
-
-
-
-import { useEffect, useState } from 'react';
-import {useGetDevicesQuery, useCreateDeviceMutation, useEditDeviceMutation, useDeleteDeviceMutation} from './deviceApiSlice'; 
+import { useEffect, useMemo, useState } from 'react';
+import {useGetDevicePageQuery, useCreateDeviceMutation, useEditDeviceMutation, useDeleteDeviceMutation} from './deviceApiSlice';
 import {useGetDeviceTypesQuery} from './deviceTypeApiSlice';
 import {useGetMerchantsQuery} from '../merchants/merchantApiSlice';
 import { useSelector } from 'react-redux';
@@ -11,70 +7,148 @@ import { Modal, Button, Form,Dropdown } from 'react-bootstrap';
 import Swal from 'sweetalert2';
 import ProgressSpinner from '../../../../components/ProgressSpinner';
 import { useNavigate } from 'react-router-dom';
+import { useMeterPower } from './useMeterPower';
+import { getLastOnline, isOnlineAt, timeAgo, formatDateTime } from './meterTime';
+
+const PAGE_SIZES = [10, 20, 50, 100, 200];
+
+// Page numbers to show: first, last, and two either side of the current page, with gaps as null.
+const pageWindow = (page, totalPages) => {
+    const pages = [];
+    for (let p = 1; p <= totalPages; p++) {
+        if (p === 1 || p === totalPages || Math.abs(p - page) <= 2) pages.push(p);
+        else if (pages[pages.length - 1] !== null) pages.push(null);
+    }
+    return pages;
+};
+
+const parseData = (v) => {
+    if (typeof v !== 'string') return v || {};
+    try { return JSON.parse(v) || {}; } catch { return {}; }
+};
 
 const Device = (props)=>{
-    
+
     const navigate = useNavigate();
     const deviceTypes = useSelector((state)=>state.device.deviceTypes);
     const blocks = useSelector((state)=>state.block.blocks);
     const [merchantBlocks,setMerchantBlocks] = useState([]);
-    const {data: devices,isLoading: isDeviceLoading, isSuccess: isDeviceLoaded, refetch: refetchDevice} = useGetDevicesQuery();
-    const {data: deviceTypesData, isLoading: isDeviceTypesLoading, isSuccess: isDeviceTypesLoaded} = useGetDeviceTypesQuery();
-    const {data: merchantsData, isLoading: isMerchantsLoading, isSuccess: isMerchantsLoaded} = useGetMerchantsQuery();
-    const [createDevice,{data:deviceSaveResp,isSuccess:isDeviceSaveSuccess,isError: isDeviceErrorSave}] = useCreateDeviceMutation();
-    const [editDevice,{data:deviceUpdateResp,isSuccess:isDeviceUpdateSuccess,isError: isDeviceErrorUpdate}] = useEditDeviceMutation();
-    const [deleteDevice,{isSuccess:isDeviceDeleteSuccess,isError: isDeviceErrorDelete}] = useDeleteDeviceMutation();
-    const [allDevice,setAllDevice] = useState([]);
+
+    // list state: search text (debounced), filters and page
+    const [searchText,setSearchText] = useState("");
+    const [q,setQ] = useState("");
+    const [filterByMerchant,setFilterByMerchant] = useState("");
+    const [filterByBlock,setFilterByBlock] = useState("");
+    const [filterByType,setFilterByType] = useState("");
+    const [page,setPage] = useState(1);
+    const [limit,setLimit] = useState(20);
+
+    const {
+        data: devices,
+        isLoading: isDeviceLoading,
+        isFetching: isDeviceFetching,
+        isError: isDeviceError,
+        refetch: refetchDevice
+    } = useGetDevicePageQuery({
+        q,
+        page,
+        limit,
+        merchant_id: filterByMerchant,
+        block_id: filterByBlock,
+        device_type: filterByType
+    });
+    const {data: deviceTypesData} = useGetDeviceTypesQuery();
+    const {data: merchantsData} = useGetMerchantsQuery();
+    const [createDevice] = useCreateDeviceMutation();
+    const [editDevice] = useEditDeviceMutation();
+    const [deleteDevice] = useDeleteDeviceMutation();
+    const { setEnabled, busy: togglingEnabled } = useMeterPower();
+
+    // Enable / disable a meter (its admin state), then reload the current page.
+    const handleSetEnabled = async (device, enable)=>{
+        if (await setEnabled(device.imei, enable)) refetchDevice();
+    };
     const [showAddDeviceModal,setShowAddDeviceModal] = useState(false);
     const [showUpdateDeviceModal,setShowUpdateDeviceModal] = useState(false);
-    const [currentDevice, setCurrentDevice] = useState(null);
+    const [, setCurrentDevice] = useState(null);
     const [showSpinner,setShowSpinner] = useState(false);
 
-    const [filterByStatus,setFilterByStatus] = useState("");
-    const [filterByBlock,setFilterByBlock=[]] = useState("");
-    const [filterByImei,setFilterByImei] = useState("");
-
-    
     const [imei,setImei] = useState("");
     const [deviceType,setDeviceType] = useState("");
     const [blockReference,setBlockReference] = useState("");
     const [merchant,setMerchant] = useState("");
 
-
-   
+    // Wait for a pause in typing before searching; a new search starts at page 1.
     useEffect(()=>{
-        refetchDevice();
-    },[]); 
+        const timer = setTimeout(()=>{
+            const next = searchText.trim();
+            if (next !== q) {
+                setQ(next);
+                setPage(1);
+            }
+        }, 300);
+        return ()=>clearTimeout(timer);
+    },[searchText, q]);
 
-    useEffect(()=>{
-    },[
-        showAddDeviceModal,
-        showUpdateDeviceModal,
-        currentDevice,
-        showSpinner,
-        blocks,
-        merchantBlocks
-    ]);
+    const allDevice = useMemo(()=>(Array.isArray(devices?.data) ? devices.data : []),[devices]);
+    const pagination = devices?.pagination || {
+        page,
+        limit,
+        total: allDevice.length,
+        total_pages: 1,
+        has_next: false,
+        has_prev: page > 1
+    };
+    const totalPages = Math.max(1, Number(pagination.total_pages) || 1);
+    const firstRow = pagination.total ? (pagination.page - 1) * pagination.limit + 1 : 0;
+    const lastRow = pagination.total ? firstRow + allDevice.length - 1 : 0;
 
+    // If the current page is past the end (e.g. after deletes), go to the last page.
     useEffect(()=>{
-        if(devices){
-            setAllDevice(devices.data);
+        if (devices?.pagination && page > 1 && page > totalPages) {
+            setPage(totalPages);
         }
-    },[
-        devices,
-        isDeviceLoaded,
-        isDeviceLoading
-    ]);
+    },[devices, page, totalPages]);
+
+    const typeOptions = deviceTypesData?.data?.length
+        ? deviceTypesData.data.map((x)=>({ id: x.id, name: x.name }))
+        : Object.entries(deviceTypes || {}).map(([id, name])=>({ id, name }));
+
+    const filterBlocks = filterByMerchant
+        ? (blocks || []).filter((x)=>String(x.merchant_id) === String(filterByMerchant))
+        : (blocks || []);
+
+    const handleFilterChange = (setter)=>(e)=>{
+        setter(e.target.value);
+        setPage(1);
+    };
+
+    const handleMerchantFilter = (e)=>{
+        setFilterByMerchant(e.target.value);
+        setFilterByBlock("");
+        setPage(1);
+    };
+
+    const clearFilters = ()=>{
+        setSearchText("");
+        setQ("");
+        setFilterByMerchant("");
+        setFilterByBlock("");
+        setFilterByType("");
+        setPage(1);
+    };
+
+    const hasFilters = searchText || filterByMerchant || filterByBlock || filterByType;
 
 
     const handleShowEditModal = (data)=>{
         setCurrentDevice(data);
         setImei(data?.imei);
         setDeviceType(data?.device_type);
-        setDeviceType(data?.merchant_id);
+        setMerchant(data?.merchant_id ?? "");
         var foundBlock = blocks.find(x=>x.id == data.block_id);
         setBlockReference(foundBlock?.reference);
-        setMerchantBlocks(blocks);
+        setMerchantBlocks(data?.merchant_id ? blocks.filter(x=>x.merchant_id == data.merchant_id) : blocks);
         setShowUpdateDeviceModal(true);
     }
 
@@ -149,7 +223,7 @@ const Device = (props)=>{
         catch(err){
            setShowSpinner(false);
            setShowAddDeviceModal(true);
-           Swal.fire({title: "Error", text:err.data.message,icon:"warning",timer:2000});
+           Swal.fire({title: "Error", text:err?.data?.message,icon:"warning",timer:2000});
         }
         
     }
@@ -174,7 +248,8 @@ const Device = (props)=>{
                         if(resp.success == true){
                             setShowSpinner(false);
                             Swal.fire({title: "Successfull", text:resp.message,icon:"success",timer:2000});
-                            refetchDevice();
+                            if (allDevice.length === 1 && page > 1) setPage(page - 1);
+                            else refetchDevice();
                         }
                         else{
                             setShowSpinner(false);
@@ -183,7 +258,7 @@ const Device = (props)=>{
                     }
                     catch(err){
                         setShowSpinner(false);
-                        Swal.fire({title: "Error", text:err.data.message,icon:"warning",timer:2000});
+                        Swal.fire({title: "Error", text:err?.data?.message,icon:"warning",timer:2000});
                     }
                }
                else{
@@ -193,159 +268,6 @@ const Device = (props)=>{
     }
 
 
-    const handleFilterData = (value,filterType)=>{
-        if(filterType == "status"){
-            setFilterByStatus(value.trim());
-        }
-        else if(filterType == "block"){
-            setFilterByBlock(value.trim());
-        }
-        else if(filterType == "imei"){
-            setFilterByImei(value.trim());
-        }
-
-        var statusFilter = filterByStatus;
-        var blockFilter = filterByBlock; 
-        var imeiFilter = filterByImei;
-        
-        if(filterType == "status"){
-            statusFilter = value.trim();
-        }
-        else if(filterType == "block"){
-            blockFilter = value.trim();
-        }
-        else if(filterType == "imei"){
-            imeiFilter = value.trim();
-        }
-
-
-
-        var tempDevice = devices.data;
-
-        if(statusFilter.trim() == "" && blockFilter.trim() == "" && imeiFilter.trim() == ""){
-            setAllDevice(tempDevice);
-        }
-        else if(statusFilter.trim() != "" && blockFilter.trim() == "" && imeiFilter.trim() == ""){
-            var filteredData = tempDevice.filter((x)=>{
-                if(statusFilter == 0){
-                     if(x?.data?.output == statusFilter && x?.data?.disabled == statusFilter){
-                        return true;
-                     }
-                     else{
-                        return false;
-                     }
-                }
-                else{
-                     if(x?.data?.output == statusFilter || x?.data?.disabled == statusFilter){
-                        return true;
-                     }
-                     else{
-                        return false;
-                     }                   
-                }
-            })
-            setAllDevice(filteredData);
-        }
-        else if(statusFilter.trim() == "" && blockFilter.trim() != "" && imeiFilter.trim() == ""){
-            var filteredData = tempDevice.filter((x)=>{
-                if(x?.block_id == blockFilter){
-                    return true;
-                }
-                else{
-                    return false;
-                }
-           })
-           setAllDevice(filteredData);            
-        }
-        else if(statusFilter.trim() == "" && blockFilter.trim() == "" && imeiFilter.trim() != ""){
-            var filteredData = tempDevice.filter((x)=>{
-                if( x?.imei.startsWith(imeiFilter)){
-                    return true;
-                }
-                else{
-                    return false;
-                }
-           })
-           setAllDevice(filteredData);           
-        }
-        else if(statusFilter.trim() != "" && blockFilter.trim() != "" && imeiFilter.trim() == ""){
-            var filteredData = tempDevice.filter((x)=>{
-                if(statusFilter == 0){
-                     if(x?.block_id == blockFilter  && (x?.data?.output == statusFilter && x?.data?.disabled == statusFilter)){
-                        return true;
-                     }
-                     else{
-                        return false;
-                     }
-                }
-                else{
-                     if(x?.block_id == blockFilter  && (x?.data?.output == statusFilter || x?.data?.disabled == statusFilter)){
-                        return true;
-                     }
-                     else{
-                        return false;
-                     }                  
-                }
-           })
-           setAllDevice(filteredData);           
-        }
-        else if(statusFilter.trim() == "" && blockFilter.trim() != "" && imeiFilter.trim() != ""){
-            var filteredData = tempDevice.filter((x)=>{
-                if(x?.block_id == blockFilter && x?.imei.startsWith(imeiFilter)){
-                    return true;
-                 }
-                 else{
-                    return false;
-                 }
-           })
-           setAllDevice(filteredData);           
-        }
-        else if(statusFilter.trim() != "" && blockFilter.trim() == "" && imeiFilter.trim() != ""){
-            var filteredData = tempDevice.filter((x)=>{
-                 if(statusFilter == 0){
-                     if(x?.imei.startsWith(imeiFilter) && (x?.data?.output == statusFilter && x?.data?.disabled == statusFilter)){
-                        return true;
-                     }
-                     else{
-                        return false;
-                     }
-                 }
-                 else{
-                     if(x?.imei.startsWith(imeiFilter) && (x?.data?.output == statusFilter || x?.data?.disabled == statusFilter)){
-                        return true;
-                     }
-                     else{
-                        return false;
-                     }
-                 }
-           })
-           setAllDevice(filteredData);           
-        }
-        else if(statusFilter.trim() != "" && blockFilter.trim() != "" && imeiFilter.trim() != ""){
-            var filteredData = tempDevice.filter((x)=>{
-                 if(statusFilter == 0){
-                     if(x?.block_id == blockFilter && x?.imei.startsWith(imeiFilter) && (x?.data?.output == statusFilter && x?.data?.disabled == statusFilter)){
-                        return true;
-                     }
-                     else{
-                        return false;
-                     }
-                 }
-                 else{
-                     if(x?.block_id == blockFilter && x?.imei.startsWith(imeiFilter) && (x?.data?.output == statusFilter || x?.data?.disabled == statusFilter)){
-                        return true;
-                     }
-                     else{
-                        return false;
-                     }                    
-                 }
-           })
-           setAllDevice(filteredData);           
-        }
-    }
-
-
-    
     const handleChangeMerchant = (data)=>{
          setMerchant(data);
          var filtered = blocks.filter(x=>{
@@ -365,32 +287,36 @@ const Device = (props)=>{
     return (
         <>
            <ProgressSpinner  show={showSpinner} />
-           <div className="container-fluid">
+           <div className="container-fluid ow-fill">
                 <div className="card">
                     <div className="card-header">
                          <h1 className="card-title">Devices</h1>
                          <div className='row additional-option'>
                             <div className='col-md-3 col-lg-3 col-sm-12'>
-                                <div class="input-group">
-                                    <span class="input-group-prepend">
-                                        <i class="input-group-text">Filter by Imei</i>
+                                <div className="input-group">
+                                    <span className="input-group-prepend">
+                                        <i className="input-group-text"><i className="fas fa-search" /></i>
                                     </span>
-                                    <input class="form-control" type="search" value={filterByImei} onChange={(e)=>handleFilterData(e.target.value,"imei")} />
+                                    <input
+                                        className="form-control"
+                                        type="search"
+                                        placeholder="Search IMEI"
+                                        value={searchText}
+                                        onChange={(e)=>setSearchText(e.target.value)}
+                                    />
                                 </div>
                             </div>
                             <div className='col-md-3 col-lg-3 col-sm-12'>
-                                <div class="input-group">
-                                    <span class="input-group-prepend">
-                                        <i class="input-group-text">Filter by Block</i>
+                                <div className="input-group">
+                                    <span className="input-group-prepend">
+                                        <i className="input-group-text">Merchant</i>
                                     </span>
-                                    <select class="form-control" value={filterByBlock} onChange={(e)=>handleFilterData(e.target.value,"block")} >
-                                        <option value=""> All </option>
+                                    <select className="form-control" value={filterByMerchant} onChange={handleMerchantFilter}>
+                                        <option value="">All</option>
                                         {
-                                            blocks?.length
-                                            ? blocks.map((x,y)=>
-                                              <option value={x.id}>
-                                                  {x?.name}
-                                              </option>
+                                            merchantsData?.data?.length
+                                            ? merchantsData.data.map((x)=>
+                                              <option key={x.id} value={x.id}>{x?.name}</option>
                                             )
                                             :<></>
                                         }
@@ -398,14 +324,32 @@ const Device = (props)=>{
                                 </div>
                             </div>
                             <div className='col-md-3 col-lg-3 col-sm-12'>
-                                <div class="input-group">
-                                    <span class="input-group-prepend">
-                                        <i class="input-group-text">Filter by status</i>
+                                <div className="input-group">
+                                    <span className="input-group-prepend">
+                                        <i className="input-group-text">Block</i>
                                     </span>
-                                    <select class="form-control" value={filterByStatus} onChange={(e)=>handleFilterData(e.target.value,"status")} >
-                                        <option value=""> All </option>
-                                        <option value="0"> Onn</option>
-                                        <option value="1"> Off</option>
+                                    <select className="form-control" value={filterByBlock} onChange={handleFilterChange(setFilterByBlock)}>
+                                        <option value="">All</option>
+                                        {
+                                            filterBlocks.map((x)=>
+                                              <option key={x.id} value={x.id}>{x?.name}</option>
+                                            )
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                            <div className='col-md-3 col-lg-3 col-sm-12'>
+                                <div className="input-group">
+                                    <span className="input-group-prepend">
+                                        <i className="input-group-text">Type</i>
+                                    </span>
+                                    <select className="form-control" value={filterByType} onChange={handleFilterChange(setFilterByType)}>
+                                        <option value="">All</option>
+                                        {
+                                            typeOptions.map((x)=>
+                                              <option key={x.id} value={x.id}>{x.name}</option>
+                                            )
+                                        }
                                     </select>
                                 </div>
                             </div>
@@ -415,61 +359,112 @@ const Device = (props)=>{
                             <i className='fa fa-plus'></i> Add
                          </button>
                     </div>
-                    <div className="card-body table-container">
+                    <div className={`card-body table-container ${isDeviceFetching && !isDeviceLoading ? 'is-refreshing' : ''}`}>
                          <table className="table table-hashed">
                              <thead>
                                 <tr>
                                     <th>#</th>
                                     <th>Imei</th>
                                     <th>Type</th>
-                                    <th>Status</th>
-                                    <th>Active</th>
+                                    <th>Last online</th>
+                                    <th>Supply</th>
+                                    <th>Enabled</th>
                                     <th></th>
                                 </tr>
                              </thead>
                              <tbody>
                                  {
-                                    allDevice?.length
-                                    ? allDevice.map((x,y)=>
-                                      <tr>
-                                          <td>{y + 1}</td>
-                                          <td>{x.imei.substring(0,16)}</td>
-                                          <td>{deviceTypes[x?.device_type]}</td>
-                                          <td>{x?.data?.output == 0 ? "Onn" : "Off" }</td>
-                                          <td>{x?.data?.disabled == 1 ? "Disable" : "Active" }</td>
+                                    isDeviceLoading
+                                    ? <tr><td colSpan={7} className="ow-table-empty">Loading devices…</td></tr>
+                                    : isDeviceError && !allDevice.length
+                                    ? <tr><td colSpan={7} className="ow-table-empty">Could not load devices. <button className="btn btn-link p-0" onClick={refetchDevice}>Try again</button></td></tr>
+                                    : !allDevice.length
+                                    ? <tr><td colSpan={7} className="ow-table-empty">{hasFilters ? 'No devices match these filters.' : 'No devices yet.'}</td></tr>
+                                    : allDevice.map((x,y)=>{
+                                      const data = parseData(x?.data);
+                                      const lastOnline = getLastOnline(x);
+                                      const online = isOnlineAt(lastOnline);
+                                      return (
+                                      <tr key={x.id ?? x.imei}>
+                                          <td>{firstRow + y}</td>
+                                          <td>
+                                              <a href={'/dashboard/device_detail/'+x.imei} onClick={(e)=>{ e.preventDefault(); navigate('/dashboard/device_detail/'+x.imei); }}>
+                                                  {String(x.imei).substring(0,16)}
+                                              </a>
+                                          </td>
+                                          <td>{deviceTypes?.[x?.device_type] || typeOptions.find(t=>String(t.id)===String(x?.device_type))?.name || x?.device_type}</td>
+                                          <td title={formatDateTime(lastOnline)}>
+                                              <span className={`ow-dot ${online ? 'ow-dot--online' : ''}`} />
+                                              {lastOnline ? timeAgo(lastOnline) : 'Never'}
+                                          </td>
+                                          <td>{data?.output == 0 ? <span className="ow-pill ow-pill--success">On</span> : <span className="ow-pill ow-pill--muted">Off</span>}</td>
+                                          <td>{data?.disabled == 1 ? <span className="ow-pill ow-pill--danger">Disabled</span> : <span className="ow-pill ow-pill--success">Enabled</span>}</td>
                                           <td>
                                             <Dropdown>
-                                                <Dropdown.Toggle variant="default" id="dropdown-basic">
-                                                    <i style={{fontSize:'2opx'}}>...</i>
+                                                <Dropdown.Toggle variant="default" id={`device-actions-${x.imei}`}>
+                                                    <i>...</i>
                                                 </Dropdown.Toggle>
 
                                                 <Dropdown.Menu>
-                                                    <Dropdown.Item href="#">
-                                                        <a href="#" onClick={()=>handleShowEditModal(x)} className="dropdown-item">
-                                                            <i className="fas fa-pen mr-2"></i> Update
-                                                        </a>
+                                                    <Dropdown.Item onClick={()=>handleShowEditModal(x)}>
+                                                        <i className="fas fa-pen mr-2"></i> Update
                                                     </Dropdown.Item>
-                                                    <Dropdown.Item href="#">
-                                                        <a href="#" onClick={()=>navigate('/dashboard/device_detail/'+x.imei)} className="dropdown-item">
-                                                            <i className="fas fa-eye mr-2"></i> Detail
-                                                        </a>
+                                                    <Dropdown.Item onClick={()=>navigate('/dashboard/device_detail/'+x.imei)}>
+                                                        <i className="fas fa-eye mr-2"></i> Detail
                                                     </Dropdown.Item>
-                                                    <Dropdown.Item href="#">
-                                                        <a href="#" onClick={()=>handleDeleteItem(x)} className="dropdown-item">
-                                                            <i className="fas fa-trash mr-2"></i> Trash
-                                                        </a>
+                                                    {data?.disabled == 1
+                                                        ? <Dropdown.Item onClick={()=>handleSetEnabled(x, true)} disabled={togglingEnabled}>
+                                                            <i className="fas fa-check-circle mr-2"></i> Enable
+                                                          </Dropdown.Item>
+                                                        : <Dropdown.Item onClick={()=>handleSetEnabled(x, false)} disabled={togglingEnabled}>
+                                                            <i className="fas fa-ban mr-2"></i> Disable
+                                                          </Dropdown.Item>
+                                                    }
+                                                    <Dropdown.Item onClick={()=>handleDeleteItem(x)}>
+                                                        <i className="fas fa-trash mr-2"></i> Trash
                                                     </Dropdown.Item>
                                                 </Dropdown.Menu>
-                                            </Dropdown>                                          
+                                            </Dropdown>
                                           </td>
                                       </tr>
-                                    )
-                                    :<></>
+                                      );
+                                    })
                                  }
                              </tbody>
                          </table>
                     </div>
-                    <div className="card-footer"></div>
+                    <div className="card-footer ow-pager">
+                        <div className="ow-pager__info">
+                            {pagination.total
+                                ? <>Showing <b>{firstRow}–{lastRow}</b> of <b>{Number(pagination.total).toLocaleString()}</b> devices</>
+                                : (isDeviceLoading ? 'Loading…' : 'No devices')}
+                            {hasFilters ? <button className="btn btn-link btn-sm ow-pager__clear" onClick={clearFilters}>Clear filters</button> : null}
+                        </div>
+                        <div className="ow-pager__controls">
+                            <label className="ow-pager__size">
+                                Rows
+                                <select className="form-control form-control-sm" value={limit} onChange={(e)=>{ setLimit(Number(e.target.value)); setPage(1); }}>
+                                    {PAGE_SIZES.map((n)=><option key={n} value={n}>{n}</option>)}
+                                </select>
+                            </label>
+                            <button className="btn btn-sm btn-secondary" disabled={!pagination.has_prev || isDeviceFetching} onClick={()=>setPage(page - 1)} aria-label="Previous page">
+                                <i className="fas fa-chevron-left" />
+                            </button>
+                            {pageWindow(pagination.page || page, totalPages).map((p, i)=>
+                                p === null
+                                ? <span key={`gap-${i}`} className="ow-pager__gap">…</span>
+                                : <button
+                                    key={p}
+                                    className={`btn btn-sm ${p === (pagination.page || page) ? 'btn-primary' : 'btn-secondary'}`}
+                                    disabled={isDeviceFetching && p !== page}
+                                    onClick={()=>setPage(p)}
+                                  >{p}</button>
+                            )}
+                            <button className="btn btn-sm btn-secondary" disabled={!pagination.has_next || isDeviceFetching} onClick={()=>setPage(page + 1)} aria-label="Next page">
+                                <i className="fas fa-chevron-right" />
+                            </button>
+                        </div>
+                    </div>
                 </div>
            </div>
 

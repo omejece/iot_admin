@@ -30,19 +30,9 @@ const Home = (props)=>{
             {
             label: 'Energy Distribution',
             data: [300, 150, 100, 70],
-            backgroundColor: [
-                'maroon',
-                'blue',
-                'green',
-                'yellow'
-            ],
-            borderColor: [
-                'maroon',
-                'blue',
-                'green',
-                'yellow'
-            ],
-            borderWidth: 1,
+            backgroundColor: ['#1f6feb', '#f5b301', '#12a150', '#8b5cf6'],
+            borderColor: '#ffffff',
+            borderWidth: 2,
             },
         ],
     });
@@ -54,19 +44,9 @@ const Home = (props)=>{
             {
             label: 'Devices Distribution',
             data: [300, 150, 100, 50],
-            backgroundColor: [
-                'maroon',
-                'blue',
-                'green',
-                'yellow'
-            ],
-            borderColor: [
-                'maroon',
-                'blue',
-                'green',
-                'yellow'
-            ],
-            borderWidth: 1,
+            backgroundColor: ['#1f6feb', '#f5b301', '#12a150', '#8b5cf6'],
+            borderColor: '#ffffff',
+            borderWidth: 2,
             },
         ],
     });
@@ -91,22 +71,8 @@ const Home = (props)=>{
           {
             label: "Energy consumed",
             data: [30, 45, 28, 80, 99, 43, 30, 45, 28, 80, 99, 43],
-            backgroundColor: [
-              "rgba(255, 99, 132, 0.5)",
-              "rgba(54, 162, 235, 0.5)",
-              "rgba(255, 206, 86, 0.5)",
-              "rgba(75, 192, 192, 0.5)",
-              "rgba(153, 102, 255, 0.5)",
-              "rgba(255, 159, 64, 0.5)",
-            ],
-            borderColor: [
-              "rgba(255, 99, 132, 1)",
-              "rgba(54, 162, 235, 1)",
-              "rgba(255, 206, 86, 1)",
-              "rgba(75, 192, 192, 1)",
-              "rgba(153, 102, 255, 1)",
-              "rgba(255, 159, 64, 1)",
-            ],
+            backgroundColor: 'rgba(31, 111, 235, 0.85)',
+            borderColor: 'rgba(31, 111, 235, 1)',
             borderWidth: 1,
           },
         ],

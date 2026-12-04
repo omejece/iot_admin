@@ -17,27 +17,27 @@ const deviceTypeApiSlice = apiSlice.injectEndpoints({
         }),
         editDeviceType: builder.mutation({
             query: (credentials)=>({
-                url: '/admin//device_type/update',
+                url: '/admin/device_type/update',
                 method: 'PUT',
                 body: {...credentials}
             })
         }),
         deleteDeviceType: builder.mutation({
             query: (credentials)=>({
-                url: '/admin//device_type/delete',
+                url: '/admin/device_type/delete',
                 method: 'DELETE',
                 body: {...credentials}
             })
         }),
         getDeviceTypes: builder.query({
             query: (credentials)=>({
-                url: '/admin//device_type/read',
+                url: '/admin/device_type/read',
                 method: 'GET'
             })
         }),
         getDeviceType: builder.query({
             query: (credentials)=>({
-                url: `/admin//device_type/detail?id=${credentials.id}`,
+                url: `/admin/device_type/detail?id=${credentials.id}`,
                 method: 'GET'
             })
         }),

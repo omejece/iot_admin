@@ -1,0 +1,630 @@
+/*
+ * Owatts IoT Admin — design system
+ * Loaded after AdminLTE so these rules win. Page components keep their
+ * existing card / table / input-group markup; this file restyles it.
+ */
+
+:root {
+  --ow-font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* surfaces */
+  --ow-bg: #f4f6fa;
+  --ow-surface: #ffffff;
+  --ow-surface-muted: #f8fafc;
+  --ow-border: #e5e9f0;
+  --ow-border-strong: #d5dbe5;
+
+  /* text */
+  --ow-text: #0f172a;
+  --ow-text-muted: #64748b;
+  --ow-text-subtle: #94a3b8;
+
+  /* brand */
+  --ow-primary: #1f6feb;
+  --ow-primary-hover: #1a5fd0;
+  --ow-primary-soft: #e8f0fe;
+  --ow-accent: #f5b301;           /* Owatts gold */
+  --ow-accent-soft: #fff6d6;
+
+  /* status */
+  --ow-success: #12a150;
+  --ow-success-soft: #e3f6ea;
+  --ow-danger: #dc3545;
+  --ow-danger-soft: #fdecee;
+  --ow-warning: #d97706;
+  --ow-warning-soft: #fef3e2;
+  --ow-info: #0891b2;
+  --ow-info-soft: #e0f4f8;
+
+  /* sidebar */
+  --ow-side-bg: #0b1324;
+  --ow-side-bg-2: #111b31;
+  --ow-side-text: #a7b1c6;
+  --ow-side-text-active: #ffffff;
+  --ow-side-width: 260px;
+
+  --ow-topbar-h: 64px;
+  --ow-radius: 12px;
+  --ow-radius-sm: 8px;
+  --ow-shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+  --ow-shadow: 0 1px 3px rgba(15, 23, 42, .06), 0 6px 16px rgba(15, 23, 42, .05);
+  --ow-shadow-lg: 0 12px 40px rgba(15, 23, 42, .18);
+  --ow-focus: 0 0 0 3px rgba(31, 111, 235, .22);
+
+  --ow-row-hover: #f7f9fd;
+  --ow-overlay: rgba(244, 246, 250, .6);
+  --ow-scrollbar: #cfd6e2;
+  --ow-chart-grid: rgba(148, 163, 184, .18);
+
+  color-scheme: light;
+}
+
+/* ---------- Dark theme: same tokens, darker values ---------- */
+
+[data-theme="dark"] {
+  --ow-bg: #0a101d;
+  --ow-surface: #111a2b;
+  --ow-surface-muted: #16213a;
+  --ow-border: #1f2b45;
+  --ow-border-strong: #2b3a5a;
+
+  --ow-text: #e6ebf5;
+  --ow-text-muted: #94a3b8;
+  --ow-text-subtle: #64748b;
+
+  --ow-primary: #3b82f6;
+  --ow-primary-hover: #2f73e6;
+  --ow-primary-soft: rgba(59, 130, 246, .16);
+  --ow-accent-soft: rgba(245, 179, 1, .16);
+
+  --ow-success: #22c55e;
+  --ow-success-soft: rgba(34, 197, 94, .15);
+  --ow-danger: #f05252;
+  --ow-danger-soft: rgba(240, 82, 82, .15);
+  --ow-warning: #f59e0b;
+  --ow-warning-soft: rgba(245, 158, 11, .15);
+  --ow-info: #22b8cf;
+  --ow-info-soft: rgba(34, 184, 207, .15);
+
+  --ow-side-bg: #070c17;
+  --ow-side-bg-2: #0b1222;
+
+  --ow-shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
+  --ow-shadow: 0 1px 3px rgba(0, 0, 0, .35), 0 6px 16px rgba(0, 0, 0, .25);
+  --ow-shadow-lg: 0 12px 40px rgba(0, 0, 0, .55);
+  --ow-focus: 0 0 0 3px rgba(59, 130, 246, .35);
+
+  --ow-row-hover: #142038;
+  --ow-overlay: rgba(10, 16, 29, .6);
+  --ow-scrollbar: #2b3a5a;
+
+  color-scheme: dark;
+}
+
+/* AdminLTE / Bootstrap pieces that hard-code light colours */
+[data-theme="dark"] .dropdown-menu,
+[data-theme="dark"] .modal-content,
+[data-theme="dark"] .swal2-popup {
+  background: var(--ow-surface) !important;
+  color: var(--ow-text) !important;
+}
+[data-theme="dark"] .dropdown-header { color: var(--ow-text-muted); }
+[data-theme="dark"] .dropdown-divider { border-color: var(--ow-border); }
+[data-theme="dark"] .swal2-title,
+[data-theme="dark"] .swal2-html-container { color: var(--ow-text) !important; }
+[data-theme="dark"] .text-muted { color: var(--ow-text-muted) !important; }
+[data-theme="dark"] select.form-control option { background: var(--ow-surface); color: var(--ow-text); }
+[data-theme="dark"] .form-control:disabled,
+[data-theme="dark"] .form-control[readonly] { background: var(--ow-surface-muted); }
+[data-theme="dark"] .form-control[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.8); }
+[data-theme="dark"] .app-content .table { color: var(--ow-text); }
+[data-theme="dark"] .app-content .table td,
+[data-theme="dark"] .app-content .table th { border-color: var(--ow-border); }
+[data-theme="dark"] .modal-header .close { color: var(--ow-text); text-shadow: none; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--ow-font);
+  font-size: 14px;
+  color: var(--ow-text);
+  background: var(--ow-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---------- Cards ---------- */
+
+.app-content .card,
+.modal .card {
+  background: var(--ow-surface);
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius);
+  box-shadow: var(--ow-shadow-sm);
+  margin-bottom: 1.25rem;
+}
+
+.app-content .card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1rem;
+  padding: 1rem 1.25rem;
+  background: transparent;
+  border-bottom: 1px solid var(--ow-border);
+}
+
+.app-content .card-header::after { display: none; } /* AdminLTE clearfix */
+
+.app-content .card-title {
+  float: none;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ow-text);
+  letter-spacing: -.01em;
+}
+
+.app-content h1.card-title { font-size: 1.125rem; }
+
+.app-content .card-body { padding: 1.25rem; }
+
+.app-content .card-footer {
+  background: transparent;
+  border-top: 1px solid var(--ow-border);
+}
+.app-content .card-footer:empty { display: none; }
+
+/* Filters row inside list-page headers */
+.app-content .card-header > .row {
+  flex: 1 1 100%;
+  order: 3;
+  margin: 0 -.375rem;
+  row-gap: .5rem;
+}
+.app-content .card-header > .row > [class*="col-"] {
+  padding: 0 .375rem;
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+.app-content .card-header > .row > .card-title { padding: 0 .375rem; }
+
+/* "Add" button: sits top-right next to the title */
+.app-content .action-btn {
+  position: static !important;
+  width: auto !important;
+  margin-left: auto;
+  order: 2;
+}
+
+/* ---------- Tables ---------- */
+
+.app-content .table-container {
+  position: relative;
+  height: auto !important;
+  max-height: calc(100vh - 260px);
+  overflow: auto !important;
+  padding: 0 !important;
+}
+.app-content .table-container > table { position: static !important; }
+
+.app-content .table {
+  margin: 0;
+  color: var(--ow-text);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.app-content .table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ow-surface-muted);
+  color: var(--ow-text-muted);
+  font-size: .75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  border-top: 0;
+  border-bottom: 1px solid var(--ow-border);
+  padding: .75rem 1rem;
+  white-space: nowrap;
+}
+
+.app-content .table td {
+  padding: .75rem 1rem;
+  vertical-align: middle;
+  border-top: 0;
+  border-bottom: 1px solid var(--ow-border);
+}
+
+.app-content .table tbody tr:last-child td { border-bottom: 0; }
+.app-content .table tbody tr { transition: background-color .12s; }
+.app-content .table tbody tr:hover { background: var(--ow-row-hover); }
+
+.app-content .table-bordered,
+.app-content .table-bordered td,
+.app-content .table-bordered th { border-left: 0; border-right: 0; }
+.app-content .table-bordered { border: 0; }
+
+.app-content .card-body:not(.table-container) > .table {
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius-sm);
+  overflow: hidden;
+}
+
+/* Row action "..." toggle */
+.app-content .table .dropdown-toggle.btn-default,
+.app-content .table .dropdown-toggle {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--ow-radius-sm);
+  color: var(--ow-text-muted);
+  padding: .25rem .6rem;
+  line-height: 1;
+  box-shadow: none;
+}
+.app-content .table .dropdown-toggle:hover,
+.app-content .table .dropdown-toggle:focus,
+.app-content .table .show > .dropdown-toggle {
+  background: var(--ow-surface-muted);
+  border-color: var(--ow-border);
+  color: var(--ow-text);
+}
+.app-content .table .dropdown-toggle::after { display: none; }
+.app-content .table .dropdown-toggle i { font-style: normal; font-weight: 700; letter-spacing: 1px; }
+
+/* ---------- Dropdown menus (global; react-bootstrap may portal them) ---------- */
+
+.dropdown-menu {
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius-sm);
+  box-shadow: var(--ow-shadow-lg);
+  padding: .375rem;
+  font-size: .875rem;
+  min-width: 11rem;
+}
+.dropdown-menu .dropdown-item {
+  border-radius: 6px;
+  padding: .45rem .7rem;
+  color: var(--ow-text);
+}
+.dropdown-menu .dropdown-item:hover,
+.dropdown-menu .dropdown-item:focus { background: var(--ow-surface-muted); color: var(--ow-text); }
+.dropdown-menu .dropdown-item i { width: 1rem; color: var(--ow-text-muted); }
+/* page markup nests an <a.dropdown-item> inside a Dropdown.Item; flatten it */
+.dropdown-menu .dropdown-item > .dropdown-item { padding: 0; background: none; }
+.dropdown-menu .dropdown-item:has(.fa-trash),
+.dropdown-menu .dropdown-item:has(.fa-trash) i { color: var(--ow-danger); }
+.dropdown-menu .dropdown-item:has(.fa-trash):hover { background: var(--ow-danger-soft); }
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  font-weight: 500;
+  font-size: .875rem;
+  border-radius: var(--ow-radius-sm);
+  padding: .5rem .95rem;
+  transition: background-color .15s, border-color .15s, box-shadow .15s, color .15s;
+}
+.btn:focus, .btn.focus { box-shadow: var(--ow-focus); }
+.btn i { margin-right: .35rem; }
+
+.btn-primary, .btn-info {
+  background: var(--ow-primary);
+  border-color: var(--ow-primary);
+  color: #fff;
+}
+.btn-primary:hover, .btn-primary:focus, .btn-info:hover, .btn-info:focus,
+.btn-primary:not(:disabled):not(.disabled):active {
+  background: var(--ow-primary-hover);
+  border-color: var(--ow-primary-hover);
+  color: #fff;
+}
+.btn-secondary {
+  background: var(--ow-surface);
+  border-color: var(--ow-border-strong);
+  color: var(--ow-text);
+}
+.btn-secondary:hover, .btn-secondary:focus,
+.btn-secondary:not(:disabled):not(.disabled):active {
+  background: var(--ow-surface-muted);
+  border-color: var(--ow-border-strong);
+  color: var(--ow-text);
+}
+.btn-danger { background: var(--ow-danger); border-color: var(--ow-danger); }
+.btn-success { background: var(--ow-success); border-color: var(--ow-success); }
+
+/* ---------- Forms ---------- */
+
+.form-control,
+.form-select,
+.custom-select {
+  height: 38px;
+  font-size: .875rem;
+  color: var(--ow-text);
+  background-color: var(--ow-surface);
+  border: 1px solid var(--ow-border-strong);
+  border-radius: var(--ow-radius-sm);
+  box-shadow: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+textarea.form-control { height: auto; }
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--ow-primary);
+  box-shadow: var(--ow-focus);
+  outline: 0;
+}
+.form-control::placeholder { color: var(--ow-text-subtle); }
+
+.form-label,
+.modal label,
+.app-content label {
+  font-size: .8125rem;
+  font-weight: 500;
+  color: var(--ow-text-muted);
+  margin-bottom: .35rem;
+}
+
+/* Input-group filters: label chip + control */
+.input-group { flex-wrap: nowrap; }
+.input-group-prepend { display: flex; }
+.input-group .input-group-text {
+  font-style: normal;
+  font-size: .8125rem;
+  font-weight: 500;
+  color: var(--ow-text-muted);
+  background: var(--ow-surface-muted);
+  border: 1px solid var(--ow-border-strong);
+  border-right: 0;
+  border-radius: var(--ow-radius-sm) 0 0 var(--ow-radius-sm);
+  white-space: nowrap;
+  height: 38px;
+  display: flex;
+  align-items: center;
+}
+.input-group > .form-control,
+.input-group > select.form-control {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  min-width: 0;
+}
+
+/* ---------- Modals (react-bootstrap renders them in <body>) ---------- */
+
+.modal-content {
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--ow-shadow-lg);
+  overflow: hidden;
+}
+.modal-header {
+  padding: 1.1rem 1.5rem;
+  border-bottom: 1px solid var(--ow-border);
+  align-items: center;
+}
+.modal-title { font-size: 1.05rem; font-weight: 600; color: var(--ow-text); }
+.modal-body { padding: 1.25rem 1.5rem; }
+.modal-body .form-group,
+.modal-body .mb-3 { margin-bottom: 1rem; }
+.modal-footer {
+  padding: .9rem 1.5rem;
+  background: var(--ow-surface-muted);
+  border-top: 1px solid var(--ow-border);
+  gap: .5rem;
+}
+.modal-footer > * { margin: 0; }
+.modal-backdrop.show { opacity: .5; background: #050a14; }
+.modal-backdrop { z-index: 1050; }
+.modal { z-index: 1055; }
+.modal-dialog { margin-top: 4rem; }
+
+/* react-bootstrap renders Bootstrap 5's .btn-close; only Bootstrap 4 CSS (AdminLTE) is loaded */
+.modal-header .btn-close {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  margin: 0 -.5rem 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ow-radius-sm);
+  background: transparent;
+  color: var(--ow-text-muted);
+  cursor: pointer;
+}
+.modal-header .btn-close::before,
+.modal-header .btn-close::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.modal-header .btn-close::before { transform: translate(-50%, -50%) rotate(45deg); }
+.modal-header .btn-close::after  { transform: translate(-50%, -50%) rotate(-45deg); }
+.modal-header .btn-close:hover { background: var(--ow-surface-muted); color: var(--ow-text); }
+.modal-header .close { opacity: .5; }
+
+/* Submit buttons inside modal forms: full width, capitalised */
+.modal-body form > .btn:last-child {
+  width: 100%;
+  margin-top: .5rem;
+  text-transform: capitalize;
+}
+
+/* SweetAlert2 */
+.swal2-popup { border-radius: 14px !important; font-family: var(--ow-font) !important; }
+.swal2-styled.swal2-confirm { background: var(--ow-primary) !important; border-radius: var(--ow-radius-sm) !important; }
+.swal2-styled.swal2-deny { background: var(--ow-surface-muted) !important; color: var(--ow-text) !important; border: 1px solid var(--ow-border-strong) !important; border-radius: var(--ow-radius-sm) !important; }
+
+/* ---------- Badges / status pills ---------- */
+
+.ow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .2rem .6rem;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 600;
+}
+.ow-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ow-pill--success { color: var(--ow-success); background: var(--ow-success-soft); }
+.ow-pill--danger  { color: var(--ow-danger);  background: var(--ow-danger-soft); }
+.ow-pill--muted   { color: var(--ow-text-muted); background: var(--ow-surface-muted); }
+
+/* ---------- Loading overlay ---------- */
+
+.preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ow-overlay);
+  backdrop-filter: blur(1px);
+  opacity: 1;
+  transform: none;
+}
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--ow-border);
+  border-top-color: var(--ow-primary);
+  border-radius: 50%;
+  animation: ow-spin .8s linear infinite;
+}
+@keyframes ow-spin { to { transform: rotate(360deg); } }
+
+/* ---------- Scrollbars ---------- */
+
+.app-content ::-webkit-scrollbar,
+.app-content::-webkit-scrollbar { width: 10px; height: 10px; }
+.app-content ::-webkit-scrollbar-thumb,
+.app-content::-webkit-scrollbar-thumb {
+  background: var(--ow-scrollbar);
+  border-radius: 10px;
+  border: 2px solid var(--ow-bg);
+}
+.app-content ::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- Small screens ---------- */
+
+@media (max-width: 768px) {
+  .app-content .card-header { padding: .875rem 1rem; }
+  .app-content .card-body { padding: 1rem; }
+  .app-content .table-container { max-height: none; }
+  .input-group { flex-wrap: wrap; }
+}
+
+/* ---------- List pager (card footer) ---------- */
+.app-content .card-footer.ow-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .75rem 1.25rem;
+}
+.ow-pager__info { color: var(--ow-text-muted); font-size: .875rem; }
+.ow-pager__info b { color: var(--ow-text); font-weight: 600; }
+.ow-pager__clear { margin-left: .5rem; padding: 0 !important; vertical-align: baseline; }
+.ow-pager__controls { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.ow-pager__controls .btn { min-width: 34px; }
+.ow-pager__size {
+  display: inline-flex; align-items: center; gap: .4rem;
+  margin: 0 .5rem 0 0; font-size: .8125rem; color: var(--ow-text-muted); font-weight: 500;
+}
+.ow-pager__size select { width: auto; min-width: 70px; }
+.ow-pager__gap { padding: 0 .25rem; color: var(--ow-text-muted); }
+
+.app-content .table td.ow-table-empty {
+  text-align: center;
+  padding: 2.5rem 1rem;
+  color: var(--ow-text-muted);
+}
+.app-content .table-container.is-refreshing tbody { opacity: .55; transition: opacity .15s; }
+
+/* Online / offline dot (Last online column) */
+.ow-dot {
+  display: inline-block;
+  width: 8px; height: 8px;
+  margin-right: .45rem;
+  border-radius: 50%;
+  background: var(--ow-text-muted);
+  opacity: .5;
+  vertical-align: middle;
+}
+.ow-dot--online { background: var(--ow-success, #12a150); opacity: 1; box-shadow: 0 0 0 3px rgba(18, 161, 80, .18); }
+
+.ow-pill--warning { color: var(--ow-warning); background: var(--ow-warning-soft); }
+.ow-pill--info    { color: var(--ow-info);    background: var(--ow-info-soft); }
+.ow-pill > i { font-size: .7em; }
+.ow-pill:has(> i)::before { display: none; }
+
+/* ---------- Full-height list page: the card fills the view, the table scrolls inside ---------- */
+.app-content > .ow-fill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 460px;
+}
+.app-content > .ow-fill > .card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+}
+.app-content > .ow-fill > .card > .table-container {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+/* ---------- ON/OFF command progress dialog ---------- */
+.ow-cmd { text-align: left; font-size: .9rem; }
+.ow-cmd__action { margin-bottom: .9rem; color: var(--ow-text-muted); text-align: center; }
+.ow-cmd__action b { color: var(--ow-text); }
+.ow-cmd__steps {
+  list-style: none; margin: 0 0 1rem; padding: 0;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem;
+}
+.ow-cmd__step {
+  display: flex; flex-direction: column; align-items: center; gap: .4rem;
+  font-size: .78rem; color: var(--ow-text-subtle); text-align: center;
+}
+.ow-cmd__step > span {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--ow-border); background: var(--ow-surface);
+}
+.ow-cmd__step.is-done { color: var(--ow-success); font-weight: 600; }
+.ow-cmd__step.is-done > span { border-color: var(--ow-success); background: var(--ow-success); }
+.ow-cmd__step.is-active { color: var(--ow-primary); font-weight: 600; }
+.ow-cmd__step.is-active > span { border-color: var(--ow-primary); box-shadow: 0 0 0 4px var(--ow-primary-soft); animation: ow-cmd-pulse 1.2s ease-in-out infinite; }
+.ow-cmd__step.is-failed { color: var(--ow-danger); font-weight: 600; }
+.ow-cmd__step.is-failed > span { border-color: var(--ow-danger); background: var(--ow-danger); }
+@keyframes ow-cmd-pulse { 50% { box-shadow: 0 0 0 7px transparent; } }
+.ow-cmd__text {
+  display: flex; align-items: center; justify-content: center; gap: .5rem;
+  padding: .6rem .75rem; border-radius: var(--ow-radius-sm);
+  background: var(--ow-surface-muted); color: var(--ow-text);
+}
+.ow-cmd__text--success { background: var(--ow-success-soft); color: var(--ow-success); }
+.ow-cmd__text--danger  { background: var(--ow-danger-soft);  color: var(--ow-danger); }
+.ow-cmd__text--info    { background: var(--ow-info-soft);    color: var(--ow-info); }
+.ow-cmd__text--warning { background: var(--ow-warning-soft); color: var(--ow-warning); }
+.ow-cmd__error { margin-top: .5rem; font-size: .8rem; color: var(--ow-danger); text-align: center; }
+.ow-cmd__note { margin: .9rem 0 0; font-size: .82rem; color: var(--ow-text-muted); }
+.ow-cmd__spin {
+  width: 14px; height: 14px; flex: 0 0 14px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: ow-cmd-spin .8s linear infinite;
+}
+@keyframes ow-cmd-spin { to { transform: rotate(360deg); } }

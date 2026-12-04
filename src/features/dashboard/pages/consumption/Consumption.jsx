@@ -44,19 +44,9 @@ const Consumption = (props)=>{
             {
             label: 'Energy Distribution',
             data: [300, 150, 100, 70],
-            backgroundColor: [
-                'maroon',
-                'blue',
-                'green',
-                'yellow'
-            ],
-            borderColor: [
-                'maroon',
-                'blue',
-                'green',
-                'yellow'
-            ],
-            borderWidth: 1,
+            backgroundColor: ['#1f6feb', '#f5b301', '#12a150', '#8b5cf6'],
+            borderColor: '#ffffff',
+            borderWidth: 2,
             },
         ],
     });

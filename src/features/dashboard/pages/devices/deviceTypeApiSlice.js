@@ -1,24 +1,6 @@
-import { apiSlice } from "../../../../app/apiSlice";
-
-const deviceTypeApiSlice = apiSlice.injectEndpoints({
-    endpoints: (builder) => ({
-        getDeviceTypes: builder.query({
-            query: () => ({
-                url: '/admin/device_type/read',
-                method: 'GET'
-            })
-        }),
-        createDeviceType: builder.mutation({
-            query: (credentials) => ({
-                url: '/admin/device_type/store',
-                method: 'POST',
-                body: {...credentials}
-            })
-        })
-    })
-});
-
-export const {
+// Device type endpoints live in device_type/deviceTypeApiSlice.js.
+// Re-exported here so existing imports keep working without registering the endpoints twice.
+export {
     useGetDeviceTypesQuery,
     useCreateDeviceTypeMutation
-} = deviceTypeApiSlice;
+} from "../device_type/deviceTypeApiSlice";
