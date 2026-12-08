@@ -1,3 +1,5 @@
+import "../blocks/blockList.css";
+import "./deviceList.css";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {useGetDevicePageQuery, useCreateDeviceMutation, useEditDeviceMutation, useDeleteDeviceMutation} from './deviceApiSlice';
 import {useGetDeviceTypesQuery} from './deviceTypeApiSlice';
@@ -33,7 +35,6 @@ const Device = (props)=>{
     const navigate = useNavigate();
     const deviceTypes = useSelector((state)=>state.device.deviceTypes);
     const blocks = useSelector((state)=>state.block.blocks);
-    const [merchantBlocks,setMerchantBlocks] = useState([]);
 
     // list state: search text (debounced), filters and page
     const [searchText,setSearchText] = useState("");
@@ -76,8 +77,6 @@ const Device = (props)=>{
     const handleSetEnabled = async (device, enable)=>{
         if (await setEnabled(device.imei, enable)) refetchDevice();
     };
-    const [showAddDeviceModal,setShowAddDeviceModal] = useState(false);
-    const [showUpdateDeviceModal,setShowUpdateDeviceModal] = useState(false);
     const [, setCurrentDevice] = useState(null);
     const [showSpinner,setShowSpinner] = useState(false);
 
@@ -205,229 +204,141 @@ const Device = (props)=>{
     };
 
 
-    const handleShowEditModal = (data)=>{
-        setCurrentDevice(data);
-        setImei(data?.imei);
-        setDeviceType(data?.device_type);
-        setMerchant(data?.merchant_id ?? "");
-        var foundBlock = blocks.find(x=>x.id == data.block_id);
-        setBlockReference(foundBlock?.reference);
-        setMerchantBlocks(data?.merchant_id ? blocks.filter(x=>x.merchant_id == data.merchant_id) : blocks);
-        setShowUpdateDeviceModal(true);
-    }
+    // ---- add / edit (one form) ----
+    const merchants = Array.isArray(merchantsData?.data) ? merchantsData.data : [];
+    const merchantName = (id)=>merchants.find((m)=>String(m.id) === String(id))?.name;
+    const [formMode,setFormMode] = useState(null); // null | 'add' | 'edit'
+    const formBlocks = useMemo(
+        ()=>(merchant ? (blocks || []).filter((x)=>String(x.merchant_id) === String(merchant)) : []),
+        [blocks, merchant]
+    );
 
-    const handleHideEditModal = (data)=>{
-        setShowUpdateDeviceModal(false);
-    }
-
-    const handleShowAddModal = (data)=>{
-        setShowAddDeviceModal(true);
+    const openAdd = ()=>{
+        setCurrentDevice(null);
         setImei("");
-        setDeviceType("");
-        setMerchant("");
-        setMerchantBlocks([]);
-    }
+        setDeviceType(filterByType || "");
+        setMerchant(filterByMerchant || "");
+        const presetBlock = filterByBlock ? (blocks || []).find((b)=>String(b.id) === String(filterByBlock)) : null;
+        setBlockReference(presetBlock?.reference || "");
+        setFormMode('add');
+    };
 
+    const openEdit = (data)=>{
+        setCurrentDevice(data);
+        setImei(data?.imei ?? "");
+        setDeviceType(data?.device_type ?? "");
+        setMerchant(data?.merchant_id ?? "");
+        setBlockReference((blocks || []).find((x)=>String(x.id) === String(data.block_id))?.reference || "");
+        setFormMode('edit');
+    };
 
-    const handleHideAddModal = (data)=>{
-        setShowAddDeviceModal(false);
-    }
+    const handleChangeMerchant = (value)=>{
+        setMerchant(value);
+        setBlockReference("");
+    };
 
-
-    const handleSubmitUpdateDevice = async (e)=>{
+    const handleSubmit = async (e)=>{
         e.preventDefault();
+        const mode = formMode;
         try{
-            setShowUpdateDeviceModal(false);
+            setFormMode(null);
             setShowSpinner(true);
-            const resp = await editDevice({
-                imei: imei,
-                device_type: deviceType,
-                block_reference: blockReference,
-                merchant: merchant
-            }).unwrap();
-            if(resp.success == true){
-                setShowSpinner(false);
-                Swal.fire({title: "Successfull", text:resp.message,icon:"success",timer:2000});
+            const body = { imei, device_type: deviceType, block_reference: blockReference, merchant };
+            const resp = mode === 'edit' ? await editDevice(body).unwrap() : await createDevice(body).unwrap();
+            setShowSpinner(false);
+            if(resp?.success == true){ // eslint-disable-line eqeqeq
+                Swal.fire({title: mode === 'edit' ? "Device updated" : "Device added", text:resp.message,icon:"success",timer:2000});
                 refetchDevice();
-            }
-            else{
-                setShowSpinner(false);
-                Swal.fire({title: "Error", text:resp.message,icon:"warning",timer:2000});
+            } else {
+                setFormMode(mode);
+                Swal.fire({title: "Error", text:resp?.message,icon:"warning",timer:2500});
             }
         }
         catch(err){
            setShowSpinner(false);
-           setShowUpdateDeviceModal(true);
-           Swal.fire({title: "Error", text:err?.data?.message,icon:"warning",timer:2000});
+           setFormMode(mode);
+           Swal.fire({title: "Error", text:err?.data?.message || 'Please try again.',icon:"warning",timer:2500});
         }
-    }
-
-
-    const handleSubmitAddDevice = async(e)=>{
-        e.preventDefault();
-        try{
-            setShowAddDeviceModal(false);
-            setShowSpinner(true);
-            const resp = await createDevice({
-                imei: imei,
-                device_type: deviceType,
-                block_reference: blockReference,
-                merchant: merchant
-            }).unwrap();
-            if(resp.success == true){
-                setShowSpinner(false);
-                Swal.fire({title: "Successfull", text:resp.message,icon:"success",timer:2000});
-                refetchDevice();
-            }
-            else{
-                setShowSpinner(false);
-                Swal.fire({title: "Error", text:resp.message,icon:"warning",timer:2000});
-            }
-        }
-        catch(err){
-           setShowSpinner(false);
-           setShowAddDeviceModal(true);
-           Swal.fire({title: "Error", text:err?.data?.message,icon:"warning",timer:2000});
-        }
-        
-    }
-
+    };
 
     const handleDeleteItem = async(data)=>{
-          Swal.fire({
-             title: `You are about to delete ${data.imei}`,
-             text:'Are you sure you want to delete this device',
-             icon: 'warning',
-             showCancelButton: false,
-             showDenyButton: true,
-             confirmButtonText:'Yes',
-             denyButtonText: ' No '
-          }).then(async(result)=>{
-               if(result.isConfirmed){
-                    try{
-                        setShowSpinner(true);
-                        const resp = await deleteDevice({
-                            imei: data.imei
-                        }).unwrap();
-                        if(resp.success == true){
-                            setShowSpinner(false);
-                            Swal.fire({title: "Successfull", text:resp.message,icon:"success",timer:2000});
-                            if (allDevice.length === 1 && page > 1) setPage(page - 1);
-                            else refetchDevice();
-                        }
-                        else{
-                            setShowSpinner(false);
-                            Swal.fire({title: "Error", text:resp.message,icon:"warning",timer:2000});
-                        }
-                    }
-                    catch(err){
-                        setShowSpinner(false);
-                        Swal.fire({title: "Error", text:err?.data?.message,icon:"warning",timer:2000});
-                    }
-               }
-               else{
+        const result = await Swal.fire({
+            title: `Delete ${data.imei}?`,
+            text: "This can't be undone.",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Delete',
+            cancelButtonText: 'Cancel',
+            confirmButtonColor: '#dc2626',
+            reverseButtons: true,
+        });
+        if(!result.isConfirmed) return;
+        try{
+            setShowSpinner(true);
+            const resp = await deleteDevice({ imei: data.imei }).unwrap();
+            setShowSpinner(false);
+            if(resp?.success == true){ // eslint-disable-line eqeqeq
+                Swal.fire({title: "Device deleted", text:resp.message,icon:"success",timer:2000});
+                if (allDevice.length === 1 && page > 1) setPage(page - 1);
+                else refetchDevice();
+            } else {
+                Swal.fire({title: "Error", text:resp?.message,icon:"warning",timer:2500});
+            }
+        }
+        catch(err){
+            setShowSpinner(false);
+            Swal.fire({title: "Error", text:err?.data?.message,icon:"warning",timer:2500});
+        }
+    };
 
-               }
-          })
-    }
-
-
-    const handleChangeMerchant = (data)=>{
-         setMerchant(data);
-         var filtered = blocks.filter(x=>{
-              if(x.merchant_id == data){
-                 return true;
-              }
-              else{
-                 return false;
-              }
-         });
-
-         setMerchantBlocks(filtered);
-    } 
-
-  
+    const openDetail = (x)=>navigate('/dashboard/device_detail/' + x.imei);
+    const typeName = (id)=>typeOptions.find((t)=>String(t.id) === String(id))?.name || deviceTypes?.[id] || (id ? `Type ${id}` : '—');
+    const currentPage = pagination.page || page;
 
     return (
         <>
-           <ProgressSpinner  show={showSpinner} />
-           <div className="container-fluid ow-fill">
+           <ProgressSpinner show={showSpinner} />
+           <div className="container-fluid ow-fill bl">
                 <div className="card">
-                    <div className="card-header">
-                         <h1 className="card-title">Devices</h1>
-                         <div className='row additional-option'>
-                            <div className='col-md-3 col-lg-3 col-sm-12'>
-                                <div className="input-group">
-                                    <span className="input-group-prepend">
-                                        <i className="input-group-text"><i className="fas fa-search" /></i>
-                                    </span>
-                                    <input
-                                        className="form-control"
-                                        type="search"
-                                        placeholder="Search IMEI"
-                                        value={searchText}
-                                        onChange={(e)=>setSearchText(e.target.value)}
-                                    />
-                                </div>
-                            </div>
-                            <div className='col-md-3 col-lg-3 col-sm-12'>
-                                <div className="input-group">
-                                    <span className="input-group-prepend">
-                                        <i className="input-group-text">Merchant</i>
-                                    </span>
-                                    <select className="form-control" value={filterByMerchant} onChange={handleMerchantFilter}>
-                                        <option value="">All</option>
-                                        {
-                                            merchantsData?.data?.length
-                                            ? merchantsData.data.map((x)=>
-                                              <option key={x.id} value={x.id}>{x?.name}</option>
-                                            )
-                                            :<></>
-                                        }
-                                    </select>
-                                </div>
-                            </div>
-                            <div className='col-md-3 col-lg-3 col-sm-12'>
-                                <div className="input-group">
-                                    <span className="input-group-prepend">
-                                        <i className="input-group-text">Block</i>
-                                    </span>
-                                    <select className="form-control" value={filterByBlock} onChange={handleFilterChange(setFilterByBlock)}>
-                                        <option value="">All</option>
-                                        {
-                                            filterBlocks.map((x)=>
-                                              <option key={x.id} value={x.id}>{x?.name}</option>
-                                            )
-                                        }
-                                    </select>
-                                </div>
-                            </div>
-                            <div className='col-md-3 col-lg-3 col-sm-12'>
-                                <div className="input-group">
-                                    <span className="input-group-prepend">
-                                        <i className="input-group-text">Type</i>
-                                    </span>
-                                    <select className="form-control" value={filterByType} onChange={handleFilterChange(setFilterByType)}>
-                                        <option value="">All</option>
-                                        {
-                                            typeOptions.map((x)=>
-                                              <option key={x.id} value={x.id}>{x.name}</option>
-                                            )
-                                        }
-                                    </select>
-                                </div>
-                            </div>
-                         </div>
+                    <div className="card-header bl-head">
+                        <div className="bl-head__title">
+                            <h1 className="card-title">Devices</h1>
+                            {pagination.total ? <span className="bl-head__count">{Number(pagination.total).toLocaleString()}</span> : null}
+                        </div>
+                        <div className="bl-head__actions">
+                            <button className="btn btn-secondary" onClick={refetchDevice} disabled={isDeviceFetching} title="Refresh" aria-label="Refresh">
+                                <i className={`fas fa-sync-alt ${isDeviceFetching ? 'fa-spin' : ''}`} />
+                            </button>
+                            <button className="btn btn-secondary" onClick={()=>openMoveModal([])}>
+                                <i className="fas fa-exchange-alt" /> Move by IMEI
+                            </button>
+                            <button className="btn btn-primary" onClick={openAdd}>
+                                <i className="fa fa-plus" /> Add device
+                            </button>
+                        </div>
 
-                         <div className="action-btn ow-header-actions">
-                            <button className='btn btn-secondary' onClick={()=>openMoveModal([])}>
-                                <i className='fas fa-exchange-alt'></i> Move by IMEI
-                            </button>
-                            <button className='btn btn-primary' onClick={handleShowAddModal}>
-                                <i className='fa fa-plus'></i> Add
-                            </button>
-                         </div>
-                         {selectedList.length > 0 && (
+                        <div className="bl-filters">
+                            <div className="bl-search">
+                                <i className="fas fa-search" />
+                                <input className="form-control" type="search" placeholder="Search IMEI"
+                                    value={searchText} onChange={(e)=>setSearchText(e.target.value)} />
+                            </div>
+                            <select className="form-control" value={filterByMerchant} onChange={handleMerchantFilter} aria-label="Merchant">
+                                <option value="">All merchants</option>
+                                {merchants.map((x)=><option key={x.id} value={x.id}>{x?.name}</option>)}
+                            </select>
+                            <select className="form-control" value={filterByBlock} onChange={handleFilterChange(setFilterByBlock)} aria-label="Block">
+                                <option value="">All blocks</option>
+                                {filterBlocks.map((x)=><option key={x.id} value={x.id}>{x?.name}</option>)}
+                            </select>
+                            <select className="form-control" value={filterByType} onChange={handleFilterChange(setFilterByType)} aria-label="Type">
+                                <option value="">All types</option>
+                                {typeOptions.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}
+                            </select>
+                            {hasFilters && <button className="btn btn-link btn-sm" onClick={clearFilters}>Clear</button>}
+                        </div>
+
+                        {selectedList.length > 0 && (
                             <div className="ow-bulkbar">
                                 <span className="ow-bulkbar__count">
                                     <b>{selectedList.length}</b> meter{selectedList.length > 1 ? 's' : ''} selected
@@ -438,11 +349,12 @@ const Device = (props)=>{
                                     <i className="fas fa-exchange-alt" /> Move to block
                                 </button>
                             </div>
-                         )}
+                        )}
                     </div>
+
                     <div className={`card-body table-container ${isDeviceFetching && !isDeviceLoading ? 'is-refreshing' : ''}`}>
-                         <table className="table table-hashed">
-                             <thead>
+                        <table className="table bl-table">
+                            <thead>
                                 <tr>
                                     <th className="ow-check-cell">
                                         <input
@@ -456,93 +368,113 @@ const Device = (props)=>{
                                             title="Select all meters on this page"
                                         />
                                     </th>
-                                    <th>#</th>
-                                    <th>Imei</th>
+                                    <th>Meter</th>
                                     <th>Block</th>
-                                    <th>Type</th>
                                     <th>Last online</th>
                                     <th>Supply</th>
-                                    <th>Enabled</th>
-                                    <th></th>
+                                    <th>Status</th>
+                                    <th aria-label="Actions" />
                                 </tr>
-                             </thead>
-                             <tbody>
-                                 {
-                                    isDeviceLoading
-                                    ? <tr><td colSpan={9} className="ow-table-empty">Loading devices…</td></tr>
-                                    : isDeviceError && !allDevice.length
-                                    ? <tr><td colSpan={9} className="ow-table-empty">Could not load devices. <button className="btn btn-link p-0" onClick={refetchDevice}>Try again</button></td></tr>
-                                    : !allDevice.length
-                                    ? <tr><td colSpan={9} className="ow-table-empty">{hasFilters ? 'No devices match these filters.' : 'No devices yet.'}</td></tr>
-                                    : allDevice.map((x,y)=>{
-                                      const data = parseData(x?.data);
-                                      const lastOnline = getLastOnline(x);
-                                      const online = isOnlineAt(lastOnline);
-                                      return (
-                                      <tr key={x.id ?? x.imei} className={selected[x.imei] ? 'is-selected' : ''}>
-                                          <td className="ow-check-cell">
-                                              <input
-                                                  type="checkbox"
-                                                  className="ow-check"
-                                                  checked={!!selected[x.imei]}
-                                                  onChange={()=>toggleSelect(x)}
-                                                  aria-label={`Select ${x.imei}`}
-                                              />
-                                          </td>
-                                          <td>{firstRow + y}</td>
-                                          <td>
-                                              <a href={'/dashboard/device_detail/'+x.imei} onClick={(e)=>{ e.preventDefault(); navigate('/dashboard/device_detail/'+x.imei); }}>
-                                                  {String(x.imei).substring(0,16)}
-                                              </a>
-                                          </td>
-                                          <td>{blockName(x.block_id) || <span className="ow-muted">—</span>}</td>
-                                          <td>{deviceTypes?.[x?.device_type] || typeOptions.find(t=>String(t.id)===String(x?.device_type))?.name || x?.device_type}</td>
-                                          <td title={formatDateTime(lastOnline)}>
-                                              <span className={`ow-dot ${online ? 'ow-dot--online' : ''}`} />
-                                              {lastOnline ? timeAgo(lastOnline) : 'Never'}
-                                          </td>
-                                          <td>{data?.output == 0 ? <span className="ow-pill ow-pill--success">On</span> : <span className="ow-pill ow-pill--muted">Off</span>}</td>
-                                          <td>{data?.disabled == 1 ? <span className="ow-pill ow-pill--danger">Disabled</span> : <span className="ow-pill ow-pill--success">Enabled</span>}</td>
-                                          <td>
-                                            <Dropdown>
-                                                <Dropdown.Toggle variant="default" id={`device-actions-${x.imei}`}>
-                                                    <i>...</i>
-                                                </Dropdown.Toggle>
-
-                                                <Dropdown.Menu>
-                                                    <Dropdown.Item onClick={()=>handleShowEditModal(x)}>
-                                                        <i className="fas fa-pen mr-2"></i> Update
-                                                    </Dropdown.Item>
-                                                    <Dropdown.Item onClick={()=>navigate('/dashboard/device_detail/'+x.imei)}>
-                                                        <i className="fas fa-eye mr-2"></i> Detail
-                                                    </Dropdown.Item>
-                                                    {data?.disabled == 1
-                                                        ? <Dropdown.Item onClick={()=>handleSetEnabled(x, true)} disabled={togglingEnabled}>
-                                                            <i className="fas fa-check-circle mr-2"></i> Enable
-                                                          </Dropdown.Item>
-                                                        : <Dropdown.Item onClick={()=>handleSetEnabled(x, false)} disabled={togglingEnabled}>
-                                                            <i className="fas fa-ban mr-2"></i> Disable
-                                                          </Dropdown.Item>
-                                                    }
-                                                    <Dropdown.Item onClick={()=>handleDeleteItem(x)}>
-                                                        <i className="fas fa-trash mr-2"></i> Trash
-                                                    </Dropdown.Item>
-                                                </Dropdown.Menu>
-                                            </Dropdown>
-                                          </td>
-                                      </tr>
-                                      );
-                                    })
-                                 }
-                             </tbody>
-                         </table>
+                            </thead>
+                            <tbody>
+                                {isDeviceLoading ? (
+                                    [0, 1, 2, 3, 4, 5].map((i)=><tr key={i} className="bl-skel"><td colSpan={7}><span /></td></tr>)
+                                ) : isDeviceError && !allDevice.length ? (
+                                    <tr><td colSpan={7} className="ow-table-empty">Could not load devices. <button className="btn btn-link p-0" onClick={refetchDevice}>Try again</button></td></tr>
+                                ) : !allDevice.length ? (
+                                    <tr><td colSpan={7} className="ow-table-empty">
+                                        {hasFilters
+                                            ? <>No devices match these filters. <button className="btn btn-link p-0" onClick={clearFilters}>Clear filters</button></>
+                                            : <>No devices yet. <button className="btn btn-link p-0" onClick={openAdd}>Add the first one</button></>}
+                                    </td></tr>
+                                ) : allDevice.map((x)=>{
+                                    const data = parseData(x?.data);
+                                    const lastOnline = getLastOnline(x);
+                                    const online = isOnlineAt(lastOnline);
+                                    const disabled = Number(data?.disabled) === 1;
+                                    const hasOutput = data?.output !== undefined && data?.output !== null && data?.output !== '';
+                                    const supplyOn = Number(data?.output) === 0;
+                                    const bName = blockName(x.block_id);
+                                    const mName = merchantName(x.merchant_id);
+                                    return (
+                                        <tr key={x.id ?? x.imei} className={`bl-row ${selected[x.imei] ? 'is-selected' : ''}`} onClick={()=>openDetail(x)}>
+                                            <td className="ow-check-cell" onClick={(e)=>e.stopPropagation()}>
+                                                <input
+                                                    type="checkbox"
+                                                    className="ow-check"
+                                                    checked={!!selected[x.imei]}
+                                                    onChange={()=>toggleSelect(x)}
+                                                    aria-label={`Select ${x.imei}`}
+                                                />
+                                            </td>
+                                            <td>
+                                                <div className="bl-name">
+                                                    <span className={`bl-name__icon ${online ? 'is-online' : ''}`}><i className="fas fa-tachometer-alt" /></span>
+                                                    <div>
+                                                        <a className="bl-name__title ow-mono" href={'/dashboard/device_detail/' + x.imei}
+                                                            onClick={(e)=>{ e.preventDefault(); e.stopPropagation(); openDetail(x); }}>
+                                                            {x.imei}
+                                                        </a>
+                                                        <div className="bl-name__ref">{typeName(x.device_type)}</div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                {bName
+                                                    ? <><div className="dl-block">{bName}</div>{mName ? <div className="bl-name__ref">{mName}</div> : null}</>
+                                                    : <span className="ow-muted">—</span>}
+                                            </td>
+                                            <td title={formatDateTime(lastOnline)} className="dl-nowrap">
+                                                <span className={`ow-dot ${online ? 'ow-dot--online' : ''}`} />
+                                                {lastOnline ? timeAgo(lastOnline) : 'Never'}
+                                            </td>
+                                            <td>
+                                                {!hasOutput ? <span className="ow-muted">—</span>
+                                                    : supplyOn ? <span className="ow-pill ow-pill--success">On</span>
+                                                    : <span className="ow-pill ow-pill--danger">Off</span>}
+                                            </td>
+                                            <td>{disabled ? <span className="ow-pill ow-pill--danger">Disabled</span> : <span className="ow-pill ow-pill--success">Enabled</span>}</td>
+                                            <td className="text-end" onClick={(e)=>e.stopPropagation()}>
+                                                <Dropdown align="end">
+                                                    <Dropdown.Toggle variant="default" id={`device-actions-${x.imei}`} aria-label={`Actions for ${x.imei}`}>
+                                                        <i>...</i>
+                                                    </Dropdown.Toggle>
+                                                    <Dropdown.Menu>
+                                                        <Dropdown.Item onClick={()=>openDetail(x)}>
+                                                            <i className="fas fa-eye mr-2"></i> View details
+                                                        </Dropdown.Item>
+                                                        <Dropdown.Item onClick={()=>openEdit(x)}>
+                                                            <i className="fas fa-pen mr-2"></i> Edit
+                                                        </Dropdown.Item>
+                                                        <Dropdown.Item onClick={()=>openMoveModal([x.imei])}>
+                                                            <i className="fas fa-exchange-alt mr-2"></i> Move to block
+                                                        </Dropdown.Item>
+                                                        {disabled
+                                                            ? <Dropdown.Item onClick={()=>handleSetEnabled(x, true)} disabled={togglingEnabled}>
+                                                                <i className="fas fa-check-circle mr-2"></i> Enable
+                                                              </Dropdown.Item>
+                                                            : <Dropdown.Item onClick={()=>handleSetEnabled(x, false)} disabled={togglingEnabled}>
+                                                                <i className="fas fa-ban mr-2"></i> Disable
+                                                              </Dropdown.Item>}
+                                                        <Dropdown.Divider />
+                                                        <Dropdown.Item className="text-danger" onClick={()=>handleDeleteItem(x)}>
+                                                            <i className="fas fa-trash mr-2"></i> Delete
+                                                        </Dropdown.Item>
+                                                    </Dropdown.Menu>
+                                                </Dropdown>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
                     </div>
+
                     <div className="card-footer ow-pager">
                         <div className="ow-pager__info">
                             {pagination.total
                                 ? <>Showing <b>{firstRow}–{lastRow}</b> of <b>{Number(pagination.total).toLocaleString()}</b> devices</>
                                 : (isDeviceLoading ? 'Loading…' : 'No devices')}
-                            {hasFilters ? <button className="btn btn-link btn-sm ow-pager__clear" onClick={clearFilters}>Clear filters</button> : null}
                         </div>
                         <div className="ow-pager__controls">
                             <label className="ow-pager__size">
@@ -554,12 +486,12 @@ const Device = (props)=>{
                             <button className="btn btn-sm btn-secondary" disabled={!pagination.has_prev || isDeviceFetching} onClick={()=>setPage(page - 1)} aria-label="Previous page">
                                 <i className="fas fa-chevron-left" />
                             </button>
-                            {pageWindow(pagination.page || page, totalPages).map((p, i)=>
+                            {pageWindow(currentPage, totalPages).map((p, i)=>
                                 p === null
                                 ? <span key={`gap-${i}`} className="ow-pager__gap">…</span>
                                 : <button
                                     key={p}
-                                    className={`btn btn-sm ${p === (pagination.page || page) ? 'btn-primary' : 'btn-secondary'}`}
+                                    className={`btn btn-sm ${p === currentPage ? 'btn-primary' : 'btn-secondary'}`}
                                     disabled={isDeviceFetching && p !== page}
                                     onClick={()=>setPage(p)}
                                   >{p}</button>
@@ -572,187 +504,56 @@ const Device = (props)=>{
                 </div>
            </div>
 
-
            <MoveToBlockModal
                 show={moveModal.show}
                 onHide={()=>setMoveModal((m)=>({ ...m, show: false }))}
                 initialImeis={moveModal.imeis}
                 merchantId={moveModal.merchantId}
                 blocks={blocks}
-                merchants={merchantsData?.data || []}
+                merchants={merchants}
                 onDone={handleMoved}
            />
 
-           <Modal show={showAddDeviceModal} onHide={handleHideAddModal}>
-                <Modal.Header closeButton>
-                    <Modal.Title>Add device</Modal.Title>
-                </Modal.Header>
-                <Modal.Body>
-                    <Form onSubmit={handleSubmitAddDevice}>
-                        <Form.Group className="mb-3" controlId="imei">
-                            <Form.Label>Imei</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={imei}
-                                onChange={(e)=>setImei(e.target.value)}
-                                required
-                            />
+           <Modal show={!!formMode} onHide={()=>setFormMode(null)} centered>
+                <Form onSubmit={handleSubmit}>
+                    <Modal.Header closeButton>
+                        <Modal.Title>{formMode === 'edit' ? 'Edit device' : 'Add device'}</Modal.Title>
+                    </Modal.Header>
+                    <Modal.Body>
+                        <Form.Group className="mb-3" controlId="device-imei">
+                            <Form.Label>IMEI</Form.Label>
+                            <Form.Control type="text" className="ow-mono" value={imei} onChange={(e)=>setImei(e.target.value)}
+                                readOnly={formMode === 'edit'} required autoFocus={formMode === 'add'} />
+                            {formMode === 'edit' && <Form.Text muted>The IMEI identifies the meter and can't be changed.</Form.Text>}
                         </Form.Group>
                         <Form.Group className="mb-3" controlId="device-type">
-                            <Form.Label>Device Type</Form.Label>
-                            <Form.Select    
-                                value={deviceType}
-                                className="form-control"
-                                onChange={(e)=>setDeviceType(e.target.value)}
-                                required
-                            >
+                            <Form.Label>Device type</Form.Label>
+                            <Form.Select value={deviceType} className="form-control" onChange={(e)=>setDeviceType(e.target.value)} required>
                                 <option value="">Select device type</option>
-                                {
-                                    deviceTypesData?.data?.length
-                                    ? deviceTypesData.data.map((x, y) =>
-                                        <option key={x.id} value={x.id}>
-                                            {x.name}
-                                        </option>
-                                    )
-                                    : <></>
-                                }
+                                {typeOptions.map((x)=><option key={x.id} value={x.id}>{x.name}</option>)}
                             </Form.Select>
                         </Form.Group>
-
-                        <Form.Group className="mb-3">
-                            <Form.Label>Merchants</Form.Label>
-                            <Form.Select    
-                                value={merchant}
-                                className="form-control"
-                                onChange={(e)=>handleChangeMerchant(e.target.value)}
-                                required
-                            >
-                                <option value="">-- Select merchants --</option>
-                                 {
-                                    merchantsData?.data?.length
-                                    ? merchantsData.data.map((x,y)=>
-                                        <option key={x.id} value={x.id}>
-                                            {x?.name}
-                                        </option>
-                                    )
-                                    :<></>
-                                }
+                        <Form.Group className="mb-3" controlId="device-merchant">
+                            <Form.Label>Merchant</Form.Label>
+                            <Form.Select value={merchant} className="form-control" onChange={(e)=>handleChangeMerchant(e.target.value)} required>
+                                <option value="">Select a merchant</option>
+                                {merchants.map((x)=><option key={x.id} value={x.id}>{x?.name}</option>)}
                             </Form.Select>
                         </Form.Group>
-
-                        <Form.Group className="mb-3">
+                        <Form.Group className="mb-3" controlId="device-block">
                             <Form.Label>Block</Form.Label>
-                            <Form.Select    
-                                value={blockReference}
-                                className="form-control"
-                                onChange={(e)=>setBlockReference(e.target.value)}
-                                required
-                            >
-                                 {
-                                    merchantBlocks?.length
-                                    ? merchantBlocks.map((x,y)=>
-                                        <option value={x.reference}>
-                                            {x?.name}
-                                        </option>
-                                    )
-                                    :<></>
-                                }
+                            <Form.Select value={blockReference} className="form-control" onChange={(e)=>setBlockReference(e.target.value)} required disabled={!merchant}>
+                                <option value="">{merchant ? (formBlocks.length ? 'Select a block' : 'This merchant has no blocks') : 'Select a merchant first'}</option>
+                                {formBlocks.map((x)=><option key={x.id} value={x.reference}>{x?.name}</option>)}
                             </Form.Select>
                         </Form.Group>
-
-                        <Button variant="primary" type="submit">
-                            submit
-                        </Button>
-
-
-                    </Form>
-                </Modal.Body>
-            </Modal>
-
-            <Modal show={showUpdateDeviceModal} onHide={handleHideEditModal}>
-                <Modal.Header closeButton>
-                    <Modal.Title>Edit Device</Modal.Title>
-                </Modal.Header>
-                <Modal.Body>
-                    <Form onSubmit={handleSubmitUpdateDevice}>
-                        <Form.Group className="mb-3" controlId="imei">
-                            <Form.Label>Imei</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={imei}
-                                onChange={(e)=>setImei(e.target.value)}
-                                required
-                            />
-                        </Form.Group>
-                        <Form.Group className="mb-3" controlId="device-type">
-                            <Form.Label>Device Type</Form.Label>
-                            <Form.Select    
-                                value={deviceType}
-                                className="form-control"
-                                onChange={(e)=>setDeviceType(e.target.value)}
-                                required
-                            >
-                                <option value="">Select device type</option>
-                                {
-                                    deviceTypesData?.data?.length
-                                    ? deviceTypesData.data.map((x, y) =>
-                                        <option key={x.id} value={x.id}>
-                                            {x.name}
-                                        </option>
-                                    )
-                                    : <></>
-                                }
-                            </Form.Select>
-                        </Form.Group>
-
-                        <Form.Group className="mb-3">
-                            <Form.Label>Merchants</Form.Label>
-                            <Form.Select    
-                                value={merchant}
-                                className="form-control"
-                                onChange={(e)=>handleChangeMerchant(e.target.value)}
-                                required
-                            >
-                                <option value="">-- Select merchants --</option>
-                                 {
-                                    merchantsData?.data?.length
-                                    ? merchantsData.data.map((x,y)=>
-                                        <option key={x.id} value={x.id}>
-                                            {x?.name}
-                                        </option>
-                                    )
-                                    :<></>
-                                }
-                            </Form.Select>
-                        </Form.Group>
-
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Block</Form.Label>
-                            <Form.Select    
-                                value={blockReference}
-                                className="form-control"
-                                onChange={(e)=>setBlockReference(e.target.value)}
-                                required
-                            >
-                                 {
-                                    merchantBlocks?.length
-                                    ? merchantBlocks.map((x,y)=>
-                                        <option value={x.reference}>
-                                            {x?.name}
-                                        </option>
-                                    )
-                                    :<></>
-                                }                               
-                            </Form.Select>
-                        </Form.Group>
-
-                        <Button variant="primary" type="submit">
-                            submit
-                        </Button>                      
-                    </Form>
-                </Modal.Body>
-            </Modal>
-
+                    </Modal.Body>
+                    <Modal.Footer>
+                        <Button variant="secondary" onClick={()=>setFormMode(null)}>Cancel</Button>
+                        <Button variant="primary" type="submit">{formMode === 'edit' ? 'Save changes' : 'Add device'}</Button>
+                    </Modal.Footer>
+                </Form>
+           </Modal>
         </>
     );
 }
