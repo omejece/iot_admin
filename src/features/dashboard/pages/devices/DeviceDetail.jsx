@@ -200,11 +200,20 @@ const DeviceDetail = () => {
     const monthRows = useMemo(() => (Array.isArray(monthResp?.data) ? monthResp.data : []), [monthResp]);
     const yearRows = useMemo(() => (Array.isArray(yearResp?.data) ? yearResp.data : []), [yearResp]);
 
-    const todayKwh = useMemo(
+    // Today's kWh: consToday from /device/detail (live, refreshed with the device).
+    // Falls back to adding up today's consumption records when the backend doesn't send it.
+    const consToday = num(device?.consToday);
+    const todayFromRecords = useMemo(
         () => sumBy(monthRows.filter((r) => String(r.date_taken).slice(0, 10) === today), "total_consumption"),
         [monthRows, today]
     );
-    const monthKwh = useMemo(() => sumBy(monthRows, "total_consumption"), [monthRows]);
+    const todayKwh = consToday !== null ? consToday : todayFromRecords;
+    // This month = earlier days from the consumption records + today's live figure,
+    // so it never shows less than today and today isn't counted twice.
+    const monthKwh = useMemo(
+        () => sumBy(monthRows.filter((r) => String(r.date_taken).slice(0, 10) !== today), "total_consumption") + (todayKwh || 0),
+        [monthRows, today, todayKwh]
+    );
     const rangeKwh = useMemo(() => sumBy(rangeRows, "total_consumption"), [rangeRows]);
 
     const alarms = useMemo(() => {
@@ -428,7 +437,14 @@ const DeviceDetail = () => {
             <div className="dd-kpis">
                 <Kpi icon="fas fa-bolt" tone="blue" label="Lifetime energy" value={fmt(d.cummulative_total_energy, 2)} unit="kWh" hint="Meter register" />
                 <Kpi icon="fas fa-plug" tone="amber" label="Current load" value={fmt(d.total_active_power, 3)} unit="kW" hint={`Updated ${timeAgo(lastActive)}`} />
-                <Kpi icon="far fa-sun" tone="green" label="Used today" value={fmt(todayKwh, 2)} unit="kWh" hint={today} />
+                <Kpi
+                    icon="far fa-sun"
+                    tone="green"
+                    label="Used today"
+                    value={fmt(todayKwh, 2)}
+                    unit="kWh"
+                    hint={consToday !== null && fulfilledTimeStamp ? `${today} · updated ${timeAgo(new Date(fulfilledTimeStamp))}` : today}
+                />
                 <Kpi icon="far fa-calendar-alt" tone="violet" label="This month" value={fmt(monthKwh, 2)} unit="kWh" hint={`Since ${monthStart}`} />
             </div>
 
