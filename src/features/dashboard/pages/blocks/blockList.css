@@ -1,6 +1,18 @@
 /* Block list (/dashboard/blocks). Summary cards come from ../devices/device.css (.dd-kpi). */
 
 .app-content > .ow-fill.bl { gap: 1.25rem; }
+
+/* The summary cards and filters take room above the table, so this page is not locked to the
+   screen height: it grows with the list and the page scrolls. With a short list the card
+   still stretches to the bottom of the screen. */
+.app-content > .ow-fill.bl { height: auto; min-height: 100%; }
+.app-content > .ow-fill.bl > .card { flex: 1 0 auto; }
+.app-content > .ow-fill.bl > .card > .table-container {
+  flex: 1 0 auto;
+  max-height: none;
+  overflow-y: visible !important;
+  overflow-x: auto !important;
+}
 .bl-kpis { flex: 0 0 auto; }
 
 /* header: title + actions on one line, filters below, bulk bar last */
