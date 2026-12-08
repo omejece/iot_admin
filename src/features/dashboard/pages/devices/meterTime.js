@@ -30,11 +30,30 @@ const parseData = (v) => {
     try { return JSON.parse(v) || {}; } catch { return {}; }
 };
 
-// When the device last reported: data.last_active, else the row's updatedAt.
+// Any timestamp the backend may send: epoch seconds or ms, an ISO string with a zone,
+// or the meter's own "2026-12-4 9:5:3" (server local time).
+export const parseAnyTime = (v) => {
+    if (v === undefined || v === null || v === "") return null;
+    if (typeof v === "number" || /^\d{10,13}$/.test(String(v))) {
+        const n = Number(v);
+        const d = new Date(n < 1e12 ? n * 1000 : n);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+    if (typeof v === "string" && /(Z|[+-]\d{2}:?\d{2})$/.test(v.trim())) {
+        const d = new Date(v);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+    return parseMeterTime(String(v));
+};
+
+// When the meter last reported. data.last_online is the backend's online marker;
+// older records without it fall back to data.last_active, then the row's updatedAt.
 export const getLastOnline = (device) => {
     if (!device) return null;
     const data = parseData(device.data);
-    return parseMeterTime(data.last_active) || (device.updatedAt ? new Date(device.updatedAt) : null);
+    return parseAnyTime(data.last_online)
+        || parseAnyTime(data.last_active)
+        || (device.updatedAt ? new Date(device.updatedAt) : null);
 };
 
 export const isOnlineAt = (date) =>
