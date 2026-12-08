@@ -1,230 +1,153 @@
-
-
-
-
+import "../devices/device.css";
+import "./blockList.css";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {useGetBlocksQuery, useCreateBlockMutation, useEditBlockMutation, useDeleteBlockMutation, useBulkDeleteBlocksMutation} from './blockApiSlice';
 import {useGetMerchantsQuery} from '../merchants/merchantApiSlice';
-import { useSelector } from 'react-redux';
-import { Modal, Button, Form,Dropdown } from 'react-bootstrap';
+import { Modal, Button, Form, Dropdown } from 'react-bootstrap';
 import Swal from 'sweetalert2';
 import ProgressSpinner from '../../../../components/ProgressSpinner';
 import { useNavigate } from 'react-router-dom';
+import { Kpi, SOURCE_COLORS, powerMixFromBlock } from '../devices/detailUi';
 
+const PAGE_SIZE = 25;
 
-const Block = (props)=>{
-    
+const parseData = (v) => {
+    if (typeof v !== 'string') return v || {};
+    try { return JSON.parse(v) || {}; } catch { return {}; }
+};
+
+// device_count from /block/read; null if the backend doesn't send it.
+const deviceCount = (block)=>{
+    const n = Number(block?.device_count);
+    return block?.device_count === undefined || block?.device_count === null || Number.isNaN(n) ? null : n;
+};
+
+// What the block's energy-source monitor last saw: 1 grid, 2 generator, 0 no supply.
+// No source at all means the block has no monitor and runs on grid.
+const SOURCE_LABELS = { 0: 'No supply', 1: 'Grid', 2: 'Generator', 3: 'Solar', 4: 'Battery' };
+const supplyOf = (block)=>{
+    const data = parseData(block?.data);
+    const mix = powerMixFromBlock(block, data);
+    const hasSource = data?.source !== undefined && data?.source !== null && data?.source !== '';
+    const label = hasSource ? (SOURCE_LABELS[Number(data.source)] || 'Unknown') : 'Grid';
+    return { label, monitored: !!mix?.monitored, mix };
+};
+
+const pageWindow = (page, totalPages) => {
+    const pages = [];
+    for (let p = 1; p <= totalPages; p++) {
+        if (p === 1 || p === totalPages || Math.abs(p - page) <= 2) pages.push(p);
+        else if (pages[pages.length - 1] !== null) pages.push(null);
+    }
+    return pages;
+};
+
+const escapeHtml = (v)=>String(v ?? '').replace(/[&<>"']/g, (c)=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+
+// Small stacked bar with the block's live supply mix.
+const MiniMix = ({ supply })=>{
+    const { mix, label, monitored } = supply;
+    const parts = (mix?.items || []).filter(([, v])=>v > 0);
+    const title = parts.length ? parts.map(([k, v])=>`${k} ${Math.round(v)}%`).join(' · ') : label;
+    return (
+        <div className="bl-mix" title={monitored ? title : `${title} (no monitor)`}>
+            <div className="bl-mix__label">
+                <span className="dd-legend__dot" style={{ background: SOURCE_COLORS[label] || 'var(--ow-text-subtle)' }} />
+                {label}
+                {!monitored && <span className="bl-mix__tag">no monitor</span>}
+            </div>
+            {monitored && parts.length > 1 && (
+                <div className="bl-mix__bar">
+                    {parts.map(([k, v])=><span key={k} style={{ width: `${(v / mix.total) * 100}%`, background: SOURCE_COLORS[k] }} />)}
+                </div>
+            )}
+        </div>
+    );
+};
+
+const EMPTY_FORM = { name: '', address: '', longitude: '', latitude: '', capacity: '', merchant: '' };
+
+const Block = ()=>{
     const navigate = useNavigate();
-    const energySource = useSelector((state)=>state.energySource.sources);
-    const {data: blocks,isLoading: isBlockLoading, isSuccess: isBlockLoaded, refetch: refetchBlock} = useGetBlocksQuery();
-    const {data: merchantsData, isLoading: isMerchantsLoading, isSuccess: isMerchantsLoaded} = useGetMerchantsQuery();
-    const [createBlock,{isSuccess:isBlockSaveSuccess,isError: isBlockErrorSave}] = useCreateBlockMutation();
-    const [editBlock,{isSuccess:isBlockUpdateSuccess,isError: isBlockErrorUpdate}] = useEditBlockMutation();
-    const [deleteBlock,{isSuccess:isBlockDeleteSuccess,isError: isBlockErrorDelete}] = useDeleteBlockMutation();
+    const {data: blocks, isLoading: isBlockLoading, isFetching: isBlockFetching, isError: isBlockError, refetch: refetchBlock} = useGetBlocksQuery();
+    const {data: merchantsData} = useGetMerchantsQuery();
+    const [createBlock] = useCreateBlockMutation();
+    const [editBlock] = useEditBlockMutation();
+    const [deleteBlock] = useDeleteBlockMutation();
     const [bulkDeleteBlocks,{isLoading: isBulkDeleting}] = useBulkDeleteBlocksMutation();
 
-
-
-    const [allBlock,setAllBlock] = useState([]);
-    const [showAddBlockModal,setShowAddBlockModal] = useState(false);
-    const [showUpdateBlockModal,setShowUpdateBlockModal] = useState(false);
-    const [currentBlock, setCurrentBlock] = useState(null);
     const [showSpinner,setShowSpinner] = useState(false);
+    const [formMode,setFormMode] = useState(null); // null | 'add' | 'edit'
+    const [currentBlock,setCurrentBlock] = useState(null);
+    const [form,setForm] = useState(EMPTY_FORM);
 
-    const [filterByName,setFilterByName] = useState("");
+    const [search,setSearch] = useState("");
+    const [merchantFilter,setMerchantFilter] = useState("");
+    const [supplyFilter,setSupplyFilter] = useState("");
+    const [meterFilter,setMeterFilter] = useState("");
+    const [sort,setSort] = useState("name");
+    const [page,setPage] = useState(1);
     const [selectedIds,setSelectedIds] = useState([]);
     const selectAllRef = useRef(null);
 
-    
-    const [name,setName] = useState("");
-    const [address,setAddress] = useState("");
-    const [longitude,setLongitude] = useState("");
-    const [latitude,setLatitude] = useState("");
-    const [capacity,setCapacity] = useState("");
-    const [merchant,setMerchant] = useState("");
+    const merchants = useMemo(()=>(Array.isArray(merchantsData?.data) ? merchantsData.data : []), [merchantsData]);
+    const merchantName = (b)=>b?.merchant?.name || merchants.find((m)=>String(m.id) === String(b?.merchant_id))?.name || '';
 
+    const allBlocks = useMemo(()=>(Array.isArray(blocks?.data) ? blocks.data : []).map((b)=>({
+        ...b,
+        _count: deviceCount(b),
+        _supply: supplyOf(b),
+    })), [blocks]);
 
-    
-    useEffect(()=>{
-        refetchBlock();
-    },[]);
+    const filtered = useMemo(()=>{
+        const q = search.trim().toLowerCase();
+        const rows = allBlocks.filter((b)=>{
+            if (merchantFilter && String(b.merchant_id) !== merchantFilter) return false;
+            if (supplyFilter === 'monitored' && !b._supply.monitored) return false;
+            if (supplyFilter === 'unmonitored' && b._supply.monitored) return false;
+            if (supplyFilter && !['monitored', 'unmonitored'].includes(supplyFilter) && b._supply.label !== supplyFilter) return false;
+            if (meterFilter === 'empty' && b._count !== 0) return false;
+            if (meterFilter === 'with' && !(b._count > 0)) return false;
+            if (!q) return true;
+            return [b.name, b.reference, b.address, merchantName(b)].some((v)=>String(v || '').toLowerCase().includes(q));
+        });
+        const byName = (a, b)=>String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base', numeric: true });
+        if (sort === 'meters') rows.sort((a, b)=>(b._count ?? -1) - (a._count ?? -1) || byName(a, b));
+        else if (sort === 'newest') rows.sort((a, b)=>(Number(b.id) || 0) - (Number(a.id) || 0));
+        else rows.sort(byName);
+        return rows;
+    }, [allBlocks, search, merchantFilter, supplyFilter, meterFilter, sort, merchants]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    useEffect(()=>{
-    },[
-        showAddBlockModal,
-        showUpdateBlockModal,
-        currentBlock,
-        showSpinner
-    ]);
+    useEffect(()=>{ setPage(1); }, [search, merchantFilter, supplyFilter, meterFilter, sort]);
 
-    useEffect(()=>{
-        if(blocks){
-            setAllBlock(blocks.data);
-        }
-    },[
-        blocks,
-        isBlockLoaded,
-        isBlockLoading
-    ]);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    const currentPage = Math.min(page, totalPages);
+    const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+    const hasFilters = !!(search || merchantFilter || supplyFilter || meterFilter);
+    const clearFilters = ()=>{ setSearch(''); setMerchantFilter(''); setSupplyFilter(''); setMeterFilter(''); };
 
+    /* ---------- summary ---------- */
 
-    const handleShowEditModal = (data)=>{
-        setCurrentBlock(data);
-        setName(data?.name);
-        setAddress(data?.address);
-        setLongitude(data?.longitude);
-        setLatitude(data?.latitude);
-        setCapacity(data?.capacity);
-        setMerchant(data?.merchant_id);
-        setShowUpdateBlockModal(true);
-    }
+    const stats = useMemo(()=>{
+        const counts = allBlocks.map((b)=>b._count);
+        return {
+            blocks: allBlocks.length,
+            meters: counts.some((c)=>c === null) ? null : counts.reduce((a, b)=>a + b, 0),
+            empty: counts.filter((c)=>c === 0).length,
+            monitored: allBlocks.filter((b)=>b._supply.monitored).length,
+            onGenerator: allBlocks.filter((b)=>b._supply.label === 'Generator').length,
+            merchants: new Set(allBlocks.map((b)=>b.merchant_id).filter((x)=>x !== undefined && x !== null)).size,
+        };
+    }, [allBlocks]);
 
-    const handleHideEditModal = (data)=>{
-        setShowUpdateBlockModal(false);
-    }
+    /* ---------- selection (only empty blocks can be deleted) ---------- */
 
-    const handleShowAddModal = (data)=>{
-        setShowAddBlockModal(true);
-        setName("");
-        setAddress("");
-        setLongitude("");
-        setLatitude("");
-        setCapacity("");
-    }
-
-
-    const handleHideAddModal = (data)=>{
-        setShowAddBlockModal(false);
-    }
-
-
-    const handleSubmitUpdateBlock = async (e)=>{
-        e.preventDefault();
-        try{
-            setShowUpdateBlockModal(false);
-            setShowSpinner(true);
-            const resp = await editBlock({
-                id: currentBlock.id,
-                name: name,
-                address: address,
-                longitude: longitude,
-                latitude: latitude,
-                capacity: capacity,
-                merchant: merchant,
-                reference: currentBlock.reference
-            }).unwrap();
-            if(resp.success == true){
-                setShowSpinner(false);
-                Swal.fire({title: "Successfull", text:resp.message,icon:"success",timer:2000});
-                refetchBlock();
-            }
-            else{
-                setShowSpinner(false);
-                Swal.fire({title: "Error", text:resp.message,icon:"warning",timer:2000});
-            }
-        }
-        catch(err){
-           setShowSpinner(false);
-           setShowUpdateBlockModal(true);
-           Swal.fire({title: "Error", text:err?.data?.message,icon:"warning",timer:2000});
-        }
-    }
-
-
-    const handleSubmitAddBlock = async(e)=>{
-        e.preventDefault();
-        try{
-            setShowAddBlockModal(false);
-            setShowSpinner(true);
-            const resp = await createBlock({
-                name: name,
-                address: address,
-                longitude: longitude,
-                latitude: latitude,
-                capacity: capacity,
-                merchant: merchant
-            }).unwrap();
-            if(resp.success == true){
-                setShowSpinner(false);
-                Swal.fire({title: "Successfull", text:resp.message,icon:"success",timer:2000});
-                refetchBlock();
-            }
-            else{
-                setShowSpinner(false);
-                Swal.fire({title: "Error", text:resp.message,icon:"warning",timer:2000});
-            }
-        }
-        catch(err){
-           setShowSpinner(false);
-           setShowAddBlockModal(true);
-           Swal.fire({title: "Error", text:err.data.message,icon:"warning",timer:2000});
-        }
-        
-    }
-
-
-    const handleDeleteItem = async(data)=>{
-          Swal.fire({
-             title: `You are about to delete ${data.name}`,
-             text:'Are you sure you want to delete this Block',
-             icon: 'warning',
-             showCancelButton: false,
-             showDenyButton: true,
-             confirmButtonText:'Yes',
-             denyButtonText: ' No '
-          }).then(async(result)=>{
-               if(result.isConfirmed){
-                    try{
-                        setShowSpinner(true);
-                        const resp = await deleteBlock({
-                            id: data.id,
-                            reference: data.reference
-                        }).unwrap();
-                        if(resp?.success == true){
-                            setShowSpinner(false);
-                            Swal.fire({title: "Successfull", text:resp.message,icon:"success",timer:2000});
-                            refetchBlock();
-                        }
-                        else{
-                            setShowSpinner(false);
-                            Swal.fire({title: "Error", text:resp?.message,icon:"warning",timer:2000});
-                        }
-                    }
-                    catch(err){
-                        setShowSpinner(false);
-                        Swal.fire({title: "Error", text:err?.data?.message,icon:"error",timer:2000});
-                    }
-               }
-               else{
-
-               }
-          })
-    }
-
-
-    // device_count from /block/read; null if the backend doesn't send it.
-    const deviceCount = (block)=>{
-        const n = Number(block?.device_count);
-        return block?.device_count === undefined || block?.device_count === null || Number.isNaN(n) ? null : n;
-    };
-
-    // Only empty blocks can be deleted, so only they can be selected.
-    const selectableRows = useMemo(
-        ()=>(allBlock || []).filter((x)=>deviceCount(x) === 0),
-        [allBlock]
-    );
-    const totalDevices = useMemo(()=>{
-        const counts = (allBlock || []).map(deviceCount);
-        return counts.some((c)=>c === null) ? null : counts.reduce((a, b)=>a + b, 0);
-    },[allBlock]);
-    const emptyCount = selectableRows.length;
+    const selectableRows = useMemo(()=>filtered.filter((x)=>x._count === 0), [filtered]);
     const selectedVisible = selectableRows.filter((x)=>selectedIds.includes(x.id)).length;
     const allSelectableChecked = selectableRows.length > 0 && selectedVisible === selectableRows.length;
 
     useEffect(()=>{
-        if (selectAllRef.current) {
-            selectAllRef.current.indeterminate = selectedVisible > 0 && !allSelectableChecked;
-        }
+        if (selectAllRef.current) selectAllRef.current.indeterminate = selectedVisible > 0 && !allSelectableChecked;
     },[selectedVisible, allSelectableChecked]);
 
     // Drop selections that are no longer shown or no longer empty (after a search or a reload).
@@ -236,27 +159,90 @@ const Block = (props)=>{
         });
     },[selectableRows]);
 
-    const toggleSelect = (id)=>{
-        setSelectedIds((prev)=>prev.includes(id) ? prev.filter((x)=>x !== id) : [...prev, id]);
+    const toggleSelect = (id)=>setSelectedIds((prev)=>prev.includes(id) ? prev.filter((x)=>x !== id) : [...prev, id]);
+    const toggleSelectAll = ()=>{
+        const visible = selectableRows.map((x)=>x.id);
+        if (allSelectableChecked) setSelectedIds((prev)=>prev.filter((id)=>!visible.includes(id)));
+        else setSelectedIds((prev)=>Array.from(new Set([...prev, ...visible])));
     };
 
-    const toggleSelectAll = ()=>{
-        if (allSelectableChecked) {
-            const visible = new Set(selectableRows.map((x)=>x.id));
-            setSelectedIds((prev)=>prev.filter((id)=>!visible.has(id)));
-        } else {
-            setSelectedIds((prev)=>Array.from(new Set([...prev, ...selectableRows.map((x)=>x.id)])));
+    /* ---------- add / edit ---------- */
+
+    const openAdd = ()=>{
+        setCurrentBlock(null);
+        setForm({ ...EMPTY_FORM, merchant: merchantFilter || '' });
+        setFormMode('add');
+    };
+    const openEdit = (b)=>{
+        setCurrentBlock(b);
+        setForm({
+            name: b?.name ?? '', address: b?.address ?? '', longitude: b?.longitude ?? '',
+            latitude: b?.latitude ?? '', capacity: b?.capacity ?? '', merchant: b?.merchant_id ?? '',
+        });
+        setFormMode('edit');
+    };
+    const setField = (key)=>(e)=>setForm((f)=>({ ...f, [key]: e.target.value }));
+
+    const handleSubmit = async (e)=>{
+        e.preventDefault();
+        const mode = formMode;
+        try{
+            setFormMode(null);
+            setShowSpinner(true);
+            const resp = mode === 'edit'
+                ? await editBlock({ ...form, id: currentBlock.id, reference: currentBlock.reference }).unwrap()
+                : await createBlock({ ...form }).unwrap();
+            setShowSpinner(false);
+            if(resp?.success == true){ // eslint-disable-line eqeqeq
+                Swal.fire({title: mode === 'edit' ? "Block updated" : "Block added", text:resp.message,icon:"success",timer:2000});
+                refetchBlock();
+            } else {
+                setFormMode(mode);
+                Swal.fire({title: "Error", text:resp?.message,icon:"warning",timer:2500});
+            }
+        }
+        catch(err){
+           setShowSpinner(false);
+           setFormMode(mode);
+           Swal.fire({title: "Error", text:err?.data?.message || 'Please try again.',icon:"warning",timer:2500});
         }
     };
 
-    const clearSelection = ()=>setSelectedIds([]);
+    /* ---------- delete ---------- */
 
-    const escapeHtml = (v)=>String(v ?? '').replace(/[&<>"']/g, (c)=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+    const handleDeleteItem = async(data)=>{
+        const result = await Swal.fire({
+            title: `Delete ${data.name}?`,
+            text: "This can't be undone.",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Delete',
+            cancelButtonText: 'Cancel',
+            confirmButtonColor: '#dc2626',
+            reverseButtons: true,
+        });
+        if(!result.isConfirmed) return;
+        try{
+            setShowSpinner(true);
+            const resp = await deleteBlock({ id: data.id, reference: data.reference }).unwrap();
+            setShowSpinner(false);
+            if(resp?.success == true){ // eslint-disable-line eqeqeq
+                Swal.fire({title: "Block deleted", text:resp.message,icon:"success",timer:2000});
+                refetchBlock();
+            } else {
+                Swal.fire({title: "Error", text:resp?.message,icon:"warning",timer:2500});
+            }
+        }
+        catch(err){
+            setShowSpinner(false);
+            Swal.fire({title: "Error", text:err?.data?.message,icon:"error",timer:2500});
+        }
+    };
 
     const handleBulkDelete = async ()=>{
         const ids = [...selectedIds];
         if (!ids.length) return;
-        const names = (blocks?.data || []).filter((x)=>ids.includes(x.id)).map((x)=>x.name);
+        const names = allBlocks.filter((x)=>ids.includes(x.id)).map((x)=>x.name);
         const preview = names.slice(0, 8).map((n)=>`<li>${escapeHtml(n)}</li>`).join('')
             + (names.length > 8 ? `<li>…and ${names.length - 8} more</li>` : '');
         const confirm = await Swal.fire({
@@ -288,9 +274,7 @@ const Block = (props)=>{
                 parts.push(`<p><b>Not found:</b> ${not_found.map(escapeHtml).join(', ')}</p>`);
             }
             Swal.fire({
-                title: deleted.length
-                    ? `${deleted.length} block${deleted.length > 1 ? 's' : ''} deleted`
-                    : 'No blocks deleted',
+                title: deleted.length ? `${deleted.length} block${deleted.length > 1 ? 's' : ''} deleted` : 'No blocks deleted',
                 html: parts.join('') || escapeHtml(resp?.message || ''),
                 icon: deleted.length && !skipped.length && !not_found.length ? 'success' : (deleted.length ? 'info' : 'warning'),
                 timer: parts.length ? undefined : 2500,
@@ -307,59 +291,89 @@ const Block = (props)=>{
         }
     };
 
-    const handleFilterData = (value)=>{
-        setFilterByName(value);
-        var filteredData = blocks.data.filter((x)=>{
-            if(x?.name.toLowerCase().startsWith(value.trim().toLowerCase())){
-                return true;
-            }
-            else{
-                return false;
-            }
-       });
+    const openDetail = (b)=>navigate('/dashboard/block_detail/' + encodeURIComponent(b.reference));
 
-       setAllBlock(filteredData);
-    }
-
-
-    
-  
+    /* ---------- render ---------- */
 
     return (
         <>
-           <ProgressSpinner  show={showSpinner} />
-           <div className="container-fluid ow-fill">
+           <ProgressSpinner show={showSpinner} />
+           <div className="container-fluid ow-fill bl">
+                <div className="dd-kpis bl-kpis">
+                    <Kpi icon="fas fa-building" tone="blue" label="Blocks" value={isBlockLoading ? '—' : stats.blocks.toLocaleString()}
+                        hint={stats.merchants ? `Across ${stats.merchants} merchant${stats.merchants === 1 ? '' : 's'}` : 'All merchants'} />
+                    <Kpi icon="fas fa-tachometer-alt" tone="green" label="Meters" value={stats.meters === null || isBlockLoading ? '—' : stats.meters.toLocaleString()}
+                        hint={stats.blocks && stats.meters !== null ? `${(stats.meters / stats.blocks).toFixed(1)} per block on average` : 'In all blocks'} />
+                    <Kpi icon="fas fa-broadcast-tower" tone="violet" label="With power monitor" value={isBlockLoading ? '—' : stats.monitored.toLocaleString()}
+                        hint={stats.onGenerator ? `${stats.onGenerator} on generator now` : 'Live supply mix available'} />
+                    <Kpi icon="far fa-folder-open" tone="amber" label="Empty blocks" value={isBlockLoading ? '—' : stats.empty.toLocaleString()}
+                        hint="No meters, can be deleted" />
+                </div>
+
                 <div className="card">
-                    <div className="card-header">
-                         <h1 className="card-title">Blocks</h1>
-                         <div className='row additional-option'>
-                            <div className='col-md-8 col-lg-8 col-sm-12'>
-                                <div className="input-group">
-                                    <span className="input-group-prepend">
-                                        <i className="input-group-text"><i className="fas fa-search" /></i>
-                                    </span>
-                                    <input className="form-control" type="search" placeholder="Search by name" value={filterByName} onChange={(e)=>handleFilterData(e.target.value)} />
-                                </div>
+                    <div className="card-header bl-head">
+                        <div className="bl-head__title">
+                            <h1 className="card-title">Blocks</h1>
+                            <span className="bl-head__count">
+                                {hasFilters ? `${filtered.length} of ${allBlocks.length}` : allBlocks.length}
+                            </span>
+                        </div>
+                        <div className="bl-head__actions">
+                            <button className="btn btn-secondary" onClick={refetchBlock} disabled={isBlockFetching} title="Refresh">
+                                <i className={`fas fa-sync-alt ${isBlockFetching ? 'fa-spin' : ''}`} />
+                            </button>
+                            <button className="btn btn-primary" onClick={openAdd}>
+                                <i className="fa fa-plus" /> Add block
+                            </button>
+                        </div>
+
+                        <div className="bl-filters">
+                            <div className="bl-search">
+                                <i className="fas fa-search" />
+                                <input className="form-control" type="search" placeholder="Search name, reference, address or merchant"
+                                    value={search} onChange={(e)=>setSearch(e.target.value)} />
                             </div>
-                         </div>
-                         <button className='btn btn-primary  action-btn' onClick={handleShowAddModal}>
-                            <i className='fa fa-plus'></i> Add
-                         </button>
-                         {selectedIds.length > 0 && (
+                            <select className="form-control" value={merchantFilter} onChange={(e)=>setMerchantFilter(e.target.value)} aria-label="Merchant">
+                                <option value="">All merchants</option>
+                                {merchants.map((m)=><option key={m.id} value={String(m.id)}>{m.name}</option>)}
+                            </select>
+                            <select className="form-control" value={supplyFilter} onChange={(e)=>setSupplyFilter(e.target.value)} aria-label="Supply">
+                                <option value="">Any supply</option>
+                                <option value="Grid">On grid now</option>
+                                <option value="Generator">On generator now</option>
+                                <option value="No supply">No supply</option>
+                                <option value="monitored">With power monitor</option>
+                                <option value="unmonitored">Without power monitor</option>
+                            </select>
+                            <select className="form-control" value={meterFilter} onChange={(e)=>setMeterFilter(e.target.value)} aria-label="Meters">
+                                <option value="">Any meters</option>
+                                <option value="with">Has meters</option>
+                                <option value="empty">Empty</option>
+                            </select>
+                            <select className="form-control" value={sort} onChange={(e)=>setSort(e.target.value)} aria-label="Sort">
+                                <option value="name">Sort: Name</option>
+                                <option value="meters">Sort: Most meters</option>
+                                <option value="newest">Sort: Newest</option>
+                            </select>
+                            {hasFilters && <button className="btn btn-link btn-sm" onClick={clearFilters}>Clear</button>}
+                        </div>
+
+                        {selectedIds.length > 0 && (
                             <div className="ow-bulkbar">
                                 <span className="ow-bulkbar__count">
-                                    <b>{selectedIds.length}</b> block{selectedIds.length > 1 ? 's' : ''} selected
+                                    <b>{selectedIds.length}</b> empty block{selectedIds.length > 1 ? 's' : ''} selected
                                 </span>
-                                <button className="btn btn-sm btn-link" onClick={clearSelection}>Clear</button>
+                                <button className="btn btn-sm btn-link" onClick={()=>setSelectedIds([])}>Clear</button>
                                 <button className="btn btn-sm btn-danger" onClick={handleBulkDelete} disabled={isBulkDeleting}>
                                     <i className={`fas ${isBulkDeleting ? 'fa-spinner fa-spin' : 'fa-trash'}`} /> Delete selected
                                 </button>
                             </div>
-                         )}
+                        )}
                     </div>
-                    <div className="card-body table-container">
-                         <table className="table table-bordered">
-                             <thead>
+
+                    <div className={`card-body table-container ${isBlockFetching && !isBlockLoading ? 'is-refreshing' : ''}`}>
+                        <table className="table bl-table">
+                            <thead>
                                 <tr>
                                     <th className="ow-check-cell">
                                         <input
@@ -373,264 +387,157 @@ const Block = (props)=>{
                                             title={selectableRows.length ? "Select all empty blocks" : "No empty blocks to select"}
                                         />
                                     </th>
-                                    <th>#</th>
-                                    <th>Name</th>
-                                    <th>Reference</th>
-                                    <th>Power Source</th>
-                                    <th>Capacity (KW)</th>
+                                    <th>Block</th>
+                                    <th>Merchant</th>
+                                    <th>Supply now</th>
+                                    <th className="text-end">Meters</th>
+                                    <th>Capacity</th>
                                     <th>Address</th>
-                                    <th>Devices</th>
-                                    <th></th>
+                                    <th aria-label="Actions" />
                                 </tr>
-                             </thead>
-                             <tbody>
-                                 {
-                                    isBlockLoading
-                                    ? <tr><td colSpan={9} className="ow-table-empty">Loading blocks…</td></tr>
-                                    : !allBlock?.length
-                                    ? <tr><td colSpan={9} className="ow-table-empty">{filterByName ? 'No blocks match this search.' : 'No blocks yet.'}</td></tr>
-                                    : allBlock.map((x,y)=>{
-                                      const count = deviceCount(x);
-                                      const selectable = count === 0;
-                                      const checked = selectedIds.includes(x.id);
-                                      return (
-                                      <tr key={x.id ?? x.reference} className={checked ? 'is-selected' : ''}>
-                                          <td className="ow-check-cell">
-                                              <input
-                                                  type="checkbox"
-                                                  className="ow-check"
-                                                  checked={checked}
-                                                  disabled={!selectable}
-                                                  onChange={()=>toggleSelect(x.id)}
-                                                  aria-label={`Select ${x.name}`}
-                                                  title={selectable ? `Select ${x.name}` : `${x.name} has ${count} device${count === 1 ? '' : 's'}; move or delete them before deleting the block`}
-                                              />
-                                          </td>
-                                          <td>{y + 1}</td>
-                                          <td>{x.name}</td>
-                                          <td>{x?.reference}</td>
-                                          <td>{energySource[x?.data?.source] ? energySource[x?.data?.source] : 'No power'}</td>
-                                          <td>{x?.capacity}</td>
-                                          <td>{x?.address}</td>
-                                          <td>
-                                              {count === null
-                                                  ? <span className="ow-pill ow-pill--muted">—</span>
-                                                  : <span className={`ow-pill ${count > 0 ? 'ow-pill--info' : 'ow-pill--muted'}`}>{count}</span>}
-                                          </td>
-                                          <td>
-                                            <Dropdown>
-                                                <Dropdown.Toggle variant="default" id={`block-actions-${x.id}`}>
-                                                    <i>...</i>
-                                                </Dropdown.Toggle>
-
-                                                <Dropdown.Menu>
-                                                    <Dropdown.Item onClick={()=>handleShowEditModal(x)}>
-                                                        <i className="fas fa-pen mr-2"></i> Update
-                                                    </Dropdown.Item>
-                                                    <Dropdown.Item onClick={()=>navigate('/dashboard/Block_detail/'+x.reference)}>
-                                                        <i className="fas fa-eye mr-2"></i> Detail
-                                                    </Dropdown.Item>
-                                                    <Dropdown.Item onClick={()=>handleDeleteItem(x)}>
-                                                        <i className="fas fa-trash mr-2"></i> Trash
-                                                    </Dropdown.Item>
-                                                </Dropdown.Menu>
-                                            </Dropdown>
-                                          </td>
-                                      </tr>
-                                      );
-                                    })
-                                 }
-                             </tbody>
-                         </table>
+                            </thead>
+                            <tbody>
+                                {isBlockLoading ? (
+                                    [0, 1, 2, 3, 4].map((i)=>(
+                                        <tr key={i} className="bl-skel"><td colSpan={8}><span /></td></tr>
+                                    ))
+                                ) : isBlockError ? (
+                                    <tr><td colSpan={8} className="ow-table-empty">Could not load blocks. <button className="btn btn-link p-0" onClick={refetchBlock}>Try again</button></td></tr>
+                                ) : !pageRows.length ? (
+                                    <tr><td colSpan={8} className="ow-table-empty">
+                                        {hasFilters
+                                            ? <>No blocks match these filters. <button className="btn btn-link p-0" onClick={clearFilters}>Clear filters</button></>
+                                            : <>No blocks yet. <button className="btn btn-link p-0" onClick={openAdd}>Add the first one</button></>}
+                                    </td></tr>
+                                ) : pageRows.map((x)=>{
+                                    const count = x._count;
+                                    const selectable = count === 0;
+                                    const checked = selectedIds.includes(x.id);
+                                    return (
+                                        <tr key={x.id ?? x.reference} className={`bl-row ${checked ? 'is-selected' : ''}`} onClick={()=>openDetail(x)}>
+                                            <td className="ow-check-cell" onClick={(e)=>e.stopPropagation()}>
+                                                <input
+                                                    type="checkbox"
+                                                    className="ow-check"
+                                                    checked={checked}
+                                                    disabled={!selectable}
+                                                    onChange={()=>toggleSelect(x.id)}
+                                                    aria-label={`Select ${x.name}`}
+                                                    title={selectable ? `Select ${x.name}` : `${x.name} has ${count ?? 'some'} meter${count === 1 ? '' : 's'}; move them before deleting the block`}
+                                                />
+                                            </td>
+                                            <td>
+                                                <div className="bl-name">
+                                                    <span className="bl-name__icon"><i className="fas fa-building" /></span>
+                                                    <div>
+                                                        <div className="bl-name__title">{x.name || 'Unnamed block'}</div>
+                                                        <div className="bl-name__ref ow-mono">{x.reference}</div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="bl-merchant">{merchantName(x) || <span className="ow-muted">—</span>}</td>
+                                            <td><MiniMix supply={x._supply} /></td>
+                                            <td className="text-end">
+                                                {count === null
+                                                    ? <span className="ow-muted">—</span>
+                                                    : <span className={`bl-count ${count > 0 ? '' : 'is-empty'}`}>{count.toLocaleString()}</span>}
+                                            </td>
+                                            <td>{x.capacity ? <>{x.capacity} <span className="ow-muted">kW</span></> : <span className="ow-muted">—</span>}</td>
+                                            <td className="bl-address" title={x.address || ''}>{x.address || <span className="ow-muted">—</span>}</td>
+                                            <td className="text-end" onClick={(e)=>e.stopPropagation()}>
+                                                <Dropdown align="end">
+                                                    <Dropdown.Toggle variant="default" id={`block-actions-${x.id}`} aria-label={`Actions for ${x.name}`}>
+                                                        <i>...</i>
+                                                    </Dropdown.Toggle>
+                                                    <Dropdown.Menu>
+                                                        <Dropdown.Item onClick={()=>openDetail(x)}>
+                                                            <i className="fas fa-eye mr-2"></i> View details
+                                                        </Dropdown.Item>
+                                                        <Dropdown.Item onClick={()=>openEdit(x)}>
+                                                            <i className="fas fa-pen mr-2"></i> Edit
+                                                        </Dropdown.Item>
+                                                        <Dropdown.Divider />
+                                                        <Dropdown.Item className="text-danger" onClick={()=>handleDeleteItem(x)}>
+                                                            <i className="fas fa-trash mr-2"></i> Delete
+                                                        </Dropdown.Item>
+                                                    </Dropdown.Menu>
+                                                </Dropdown>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
                     </div>
+
                     <div className="card-footer ow-pager">
                         <div className="ow-pager__info">
-                            {allBlock?.length
-                                ? <>
-                                    <b>{allBlock.length}</b> block{allBlock.length === 1 ? '' : 's'}
-                                    {totalDevices !== null ? <> · <b>{totalDevices.toLocaleString()}</b> device{totalDevices === 1 ? '' : 's'}</> : null}
-                                    {emptyCount ? <> · {emptyCount} empty</> : null}
-                                  </>
+                            {filtered.length
+                                ? <>Showing <b>{(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)}</b> of <b>{filtered.length}</b> block{filtered.length === 1 ? '' : 's'}</>
                                 : (isBlockLoading ? 'Loading…' : 'No blocks')}
+                            <span className="bl-hint"> · Only empty blocks can be selected for deletion</span>
                         </div>
-                        <div className="ow-pager__info">Only empty blocks can be selected for deletion.</div>
+                        {totalPages > 1 && (
+                            <div className="ow-pager__controls">
+                                <button className="btn btn-sm btn-secondary" disabled={currentPage <= 1} onClick={()=>setPage(currentPage - 1)} aria-label="Previous page">
+                                    <i className="fas fa-chevron-left" />
+                                </button>
+                                {pageWindow(currentPage, totalPages).map((p, i)=>p === null
+                                    ? <span key={`gap-${i}`} className="ow-pager__gap">…</span>
+                                    : <button key={p} className={`btn btn-sm ${p === currentPage ? 'btn-primary' : 'btn-secondary'}`} onClick={()=>setPage(p)}>{p}</button>)}
+                                <button className="btn btn-sm btn-secondary" disabled={currentPage >= totalPages} onClick={()=>setPage(currentPage + 1)} aria-label="Next page">
+                                    <i className="fas fa-chevron-right" />
+                                </button>
+                            </div>
+                        )}
                     </div>
                 </div>
            </div>
 
-
-           <Modal show={showAddBlockModal} onHide={handleHideAddModal}>
-                <Modal.Header closeButton>
-                    <Modal.Title>Add Block</Modal.Title>
-                </Modal.Header>
-                <Modal.Body>
-                    <Form onSubmit={handleSubmitAddBlock}>
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Name</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={name}
-                                onChange={(e)=>setName(e.target.value)}
-                                required
-                            />
-                        </Form.Group>
-
+           <Modal show={!!formMode} onHide={()=>setFormMode(null)} centered>
+                <Form onSubmit={handleSubmit}>
+                    <Modal.Header closeButton>
+                        <Modal.Title>{formMode === 'edit' ? `Edit ${currentBlock?.name || 'block'}` : 'Add block'}</Modal.Title>
+                    </Modal.Header>
+                    <Modal.Body>
                         <Form.Group className="mb-3">
-                            <Form.Label>Merchants</Form.Label>
-                            <Form.Select    
-                                value={merchant}
-                                className="form-control"
-                                onChange={(e)=>setMerchant(e.target.value)}
-                                required
-                            >
-                                <option value="">-- Select merchants --</option>
-                                 {
-                                    merchantsData?.data?.length
-                                    ? merchantsData.data.map((x,y)=>
-                                        <option key={x.id} value={x.id}>
-                                            {x?.name}
-                                        </option>
-                                    )
-                                    :<></>
-                                }
+                            <Form.Label>Name</Form.Label>
+                            <Form.Control type="text" value={form.name} onChange={setField('name')} placeholder="e.g. Sunrise Estate Block A" required autoFocus />
+                        </Form.Group>
+                        <Form.Group className="mb-3">
+                            <Form.Label>Merchant</Form.Label>
+                            <Form.Select value={form.merchant} className="form-control" onChange={setField('merchant')} required>
+                                <option value="">Select a merchant</option>
+                                {merchants.map((m)=><option key={m.id} value={m.id}>{m.name}</option>)}
                             </Form.Select>
                         </Form.Group>
-
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Capacity (KW)</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={capacity}
-                                onChange={(e)=>setCapacity(e.target.value)}
-                                required
-                            />
-                        </Form.Group>
-
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Address</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={address}
-                                onChange={(e)=>setAddress(e.target.value)}
-                                required
-                            />
-                        </Form.Group>
-
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Longitude</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={longitude}
-                                onChange={(e)=>setLongitude(e.target.value)}
-                                required
-                            />
-                        </Form.Group> 
-
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Latitude</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={latitude}
-                                onChange={(e)=>setLatitude(e.target.value)}
-                                required
-                            />
-                        </Form.Group>                        
-
-                        <Button variant="primary" type="submit">
-                            submit
-                        </Button>
-
-
-                    </Form>
-                </Modal.Body>
-            </Modal>
-
-            <Modal show={showUpdateBlockModal} onHide={handleHideEditModal}>
-                <Modal.Header closeButton>
-                    <Modal.Title>Edit Block</Modal.Title>
-                </Modal.Header>
-                <Modal.Body>
-                    <Form onSubmit={handleSubmitUpdateBlock}>
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Name</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={name}
-                                onChange={(e)=>setName(e.target.value)}
-                                required
-                            />
-                        </Form.Group>
-
                         <Form.Group className="mb-3">
-                            <Form.Label>Merchants</Form.Label>
-                            <Form.Select    
-                                value={merchant}
-                                className="form-control"
-                                onChange={(e)=>setMerchant(e.target.value)}
-                                required
-                            >
-                                <option value="">-- Select merchants --</option>
-                                 {
-                                    merchantsData?.data?.length
-                                    ? merchantsData.data.map((x,y)=>
-                                        <option key={x.id} value={x.id}>
-                                            {x?.name}
-                                        </option>
-                                    )
-                                    :<></>
-                                }
-                            </Form.Select>
+                            <Form.Label>Capacity (kW)</Form.Label>
+                            <Form.Control type="text" inputMode="decimal" value={form.capacity} onChange={setField('capacity')} required />
                         </Form.Group>
-
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Capacity (KW)</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={capacity}
-                                onChange={(e)=>setCapacity(e.target.value)}
-                                required
-                            />
-                        </Form.Group>
-
-                        <Form.Group className="mb-3" >
+                        <Form.Group className="mb-3">
                             <Form.Label>Address</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={address}
-                                onChange={(e)=>setAddress(e.target.value)}
-                                required
-                            />
+                            <Form.Control type="text" value={form.address} onChange={setField('address')} required />
                         </Form.Group>
-
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Longitude</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={longitude}
-                                onChange={(e)=>setLongitude(e.target.value)}
-                                required
-                            />
-                        </Form.Group> 
-
-                        <Form.Group className="mb-3" >
-                            <Form.Label>Latitude</Form.Label>
-                            <Form.Control
-                                type="text"
-                                value={latitude}
-                                onChange={(e)=>setLatitude(e.target.value)}
-                                required
-                            />
-                        </Form.Group>      
-
-                        <Button variant="primary" type="submit">
-                            submit
-                        </Button>                      
-                    </Form>
-                </Modal.Body>
-            </Modal>
-
+                        <div className="bl-form-row">
+                            <Form.Group className="mb-3">
+                                <Form.Label>Latitude</Form.Label>
+                                <Form.Control type="text" inputMode="decimal" value={form.latitude} onChange={setField('latitude')} placeholder="6.4474" required />
+                            </Form.Group>
+                            <Form.Group className="mb-3">
+                                <Form.Label>Longitude</Form.Label>
+                                <Form.Control type="text" inputMode="decimal" value={form.longitude} onChange={setField('longitude')} placeholder="3.4553" required />
+                            </Form.Group>
+                        </div>
+                    </Modal.Body>
+                    <Modal.Footer>
+                        <Button variant="secondary" onClick={()=>setFormMode(null)}>Cancel</Button>
+                        <Button variant="primary" type="submit">{formMode === 'edit' ? 'Save changes' : 'Add block'}</Button>
+                    </Modal.Footer>
+                </Form>
+           </Modal>
         </>
     );
-}
+};
 
 export default Block;
