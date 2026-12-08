@@ -21,6 +21,7 @@ import {
 import { useGetDeviceTypesQuery } from "./deviceTypeApiSlice";
 import { useMeterPower } from "./useMeterPower";
 import { commandMeta, getCommandStatus } from "./commandStatus";
+import { PowerMix, normalizePowerMix } from "./detailUi";
 import { getLastOnline, isOnlineAt, timeAgo, formatDateTime } from "./meterTime";
 import {
     useGetImeiRangeConsumptionQuery,
@@ -215,6 +216,10 @@ const DeviceDetail = () => {
         [monthRows, today, todayKwh]
     );
     const rangeKwh = useMemo(() => sumBy(rangeRows, "total_consumption"), [rangeRows]);
+
+    // The block's current power mix (percent per source), from /device/detail.
+    // monitored: false means the block has no energy-source monitor (counted as grid).
+    const powerMix = useMemo(() => normalizePowerMix(device?.blockPowerMix), [device]);
 
     const alarms = useMemo(() => {
         const rows = Array.isArray(alarmResp?.data) ? alarmResp.data : [];
@@ -522,6 +527,8 @@ const DeviceDetail = () => {
                 </Panel>
 
                 <Panel title="Energy sources" subtitle={`Last ${rangeDays} days`}>
+                    <PowerMix mix={powerMix} title={`Block supply now${block?.name ? ` · ${block.name}` : ""}`} />
+                    {powerMix && <div className="dd-mix__sub">Consumption by source, last {rangeDays} days</div>}
                     {sourceMix.total > 0 ? (
                         <ul className="dd-sources">
                             {sourceMix.items.map(([k, v]) => {

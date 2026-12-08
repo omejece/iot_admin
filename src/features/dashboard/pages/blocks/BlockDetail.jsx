@@ -1,945 +1,449 @@
-import { useNavigate, useParams } from "react-router-dom";
-import {useEffect, useState} from "react";
-import ProgressSpinner from "../../../../components/ProgressSpinner";
-
-import { 
-    useGetYearlyImeiConsumptionQuery,
-    useGetYearlyBlockConsumptionQuery,
-    useGetImeiRangeConsumptionQuery,
-    useGetBlockRangeConsumptionQuery
-} from '../consumption/consumptionApiSlice';
-
-import { Pie, Bar, Line, Doughnut   } from 'react-chartjs-2';
-
-import {
-  Chart as ChartJS,
-  ArcElement,
-  Tooltip,
-  Legend,
-  BarElement,
-  CategoryScale,
-  LinearScale,
-  LineElement,
-  PointElement
-} from 'chart.js';
-import { useGetBlockQuery, useBlockDevicesQuery } from "./blockApiSlice";
+import "../devices/device.css";
+import "./blockDetail.css";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
+import { Bar } from "react-chartjs-2";
+import { Chart as ChartJS, BarElement, CategoryScale, LinearScale, Tooltip, Legend } from "chart.js";
+import { useGetBlockQuery, useBlockDevicesQuery } from "./blockApiSlice";
+import { useGetDeviceTypesQuery } from "../devices/deviceTypeApiSlice";
+import { getLastOnline, isOnlineAt, timeAgo, formatDateTime } from "../devices/meterTime";
+import {
+    useGetBlockRangeConsumptionQuery,
+    useGetYearlyBlockConsumptionQuery,
+} from "../consumption/consumptionApiSlice";
+import {
+    MONTHS, isoDate, daysAgo, num, fmt, sumBy,
+    Kpi, Panel, Segmented, Empty, YearPicker, SourceBars, barOptions,
+    PowerMix, powerMixFromBlock,
+} from "../devices/detailUi";
 
+ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend);
 
+const PAGE_SIZE = 20;
 
-ChartJS.register(LineElement, PointElement, ArcElement,BarElement, CategoryScale, LinearScale, Tooltip, Legend);
+const parseData = (v) => {
+    if (typeof v !== "string") return v || {};
+    try { return JSON.parse(v) || {}; } catch { return {}; }
+};
 
+// A usable map point: both numbers, and not the 0,0 placeholder.
+const coords = (block) => {
+    const lat = num(block?.latitude);
+    const lng = num(block?.longitude);
+    if (lat === null || lng === null || (lat === 0 && lng === 0)) return null;
+    return { lat, lng };
+};
 
-const BlockDetail = (props)=>{
-    const {reference} = useParams();
-    const energySource = useSelector((state)=>state.energySource.sources);
-    const deviceTypes = useSelector((state)=>state.device.deviceTypes);
-    const {data: getBlockDetail, isLoading: isBlockLoaded, isError: isBlockError, refetch: refetchBlock} = useGetBlockQuery({reference: reference});
-    const {data: getBlockDevices, isLoading: isBlockDevicesLoaded, isError: isBlockDevicesError, refetch: refetchBlockDevices} = useBlockDevicesQuery({reference: reference});
- 
-    const [yearlyBlockConsumptionQuery,setYearlyBlockConsumptionQuery] = useState({
-        year: (new Date()).getFullYear(),
-        block_id: null
-    });
-
-    const [rangeBlockConsumptionQuery,setRangeBlockConsumptionQuery] = useState({
-        fromDate: (new Date()).toISOString().split("T")[0],
-        toDate: (new Date()).toISOString().split("T")[0],
-        block_id: null 
-    });
-
-
-
-
-    const {data: getBlockRangeConsumption, isLoading: isBlockRangeConsumptionLoaded, isError: isBlockRangeConsumptionError, refetch: refetchBlockRangeConsumption} = useGetBlockRangeConsumptionQuery(rangeBlockConsumptionQuery);
-    const {data: getBlockYearlyConsumption, isLoading: isBlockYearlyConsumptionLoaded, isError: isBlockYearlyConsumptionError, refetch: refetchBlockYearlyConsumption} = useGetYearlyBlockConsumptionQuery(yearlyBlockConsumptionQuery);
- 
-
-
+const BlockDetail = () => {
+    const { reference } = useParams();
     const navigate = useNavigate();
+    const energySource = useSelector((state) => state.energySource.sources);
+    const fallbackTypes = useSelector((state) => state.device.deviceTypes);
 
-    const [showSpinner,setShowSpinner] = useState(false);
+    const [rangeDays, setRangeDays] = useState(30);
+    const [year, setYear] = useState(new Date().getFullYear());
+    const [search, setSearch] = useState("");
+    const [statusFilter, setStatusFilter] = useState("all");
+    const [page, setPage] = useState(1);
 
-    const [myBlockDetail, setMyBlockDetail] = useState();
+    const today = isoDate(new Date());
+    const thisYear = new Date().getFullYear();
+    const rangeFrom = isoDate(daysAgo(rangeDays - 1));
+    const monthStart = isoDate(new Date(thisYear, new Date().getMonth(), 1));
 
-    const [energyFromDate,setEnergyFromDate] = useState((new Date()).toISOString().split("T")[0]);
-    const [energyToDate,setEnergyToDate] = useState((new Date()).toISOString().split("T")[0]);
-    const [energyConsImei,setEnergyConsImei] = useState("");
+    const {
+        data: blockResp, isLoading, isError, error, refetch: refetchBlock, isFetching: blockFetching,
+    } = useGetBlockQuery({ reference }, { pollingInterval: 30000 });
+    const {
+        data: devicesResp, isLoading: devicesLoading, isError: devicesError, refetch: refetchDevices, isFetching: devicesFetching,
+    } = useBlockDevicesQuery({ reference }, { pollingInterval: 30000 });
+    const { data: typesResp } = useGetDeviceTypesQuery();
 
-    const [gasFromDate,setGasFromDate] = useState(useState((new Date()).toISOString().split("T")[0]));
-    const [gasToDate,setGasToDate] = useState(useState((new Date()).toISOString().split("T")[0]));
-    const [gasConsImei,setGasConsImei] = useState("");
+    const block = blockResp?.data || null;
+    const blockId = block?.id;
+    const skip = !blockId;
 
-    const [yearCons,setYearCons] = useState((new Date()).getFullYear());
-    const [yearConsImei,setYearConsImei] = useState("");
+    const { data: rangeResp, isFetching: rangeLoading } = useGetBlockRangeConsumptionQuery(
+        { block_id: blockId, fromDate: rangeFrom, toDate: today }, { skip }
+    );
+    const { data: monthResp, refetch: refetchMonth } = useGetBlockRangeConsumptionQuery(
+        { block_id: blockId, fromDate: monthStart, toDate: today }, { skip, pollingInterval: 60000 }
+    );
+    const { data: yearResp, isFetching: yearLoading } = useGetYearlyBlockConsumptionQuery({ block_id: blockId, year }, { skip });
+    const { data: thisYearResp } = useGetYearlyBlockConsumptionQuery({ block_id: blockId, year: thisYear }, { skip });
 
-    const [blockDevicesImei,setBlockDevicesImei] = useState("");
-    const [blockDevices,setBlockDevices] = useState("");
+    useEffect(() => { setPage(1); }, [search, statusFilter]);
 
-    const [deviceTypeCount,setDeviceTypeCount] = useState([0,0,0,0,0,0,0,0,0,0]);
+    const refreshAll = () => {
+        refetchBlock();
+        refetchDevices();
+        if (!skip) refetchMonth();
+    };
+    const refreshing = blockFetching || devicesFetching;
 
-    const [blockRangeConsumption,setBlockRangeConsumption] = useState([]);
-    const [blockYearlyConsumption,setBlockYearlyConsumption] = useState({"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":0,"10":0,"11":0,"12":0});
-    
+    /* ---------- derived ---------- */
 
-    
-    useEffect(()=>{refetchBlockYearlyConsumption()},[yearlyBlockConsumptionQuery]);
-    useEffect(()=>{refetchBlockRangeConsumption()},[rangeBlockConsumptionQuery]);
+    const typeName = (id) => {
+        const list = typesResp?.data;
+        const found = Array.isArray(list) ? list.find((t) => String(t.id) === String(id)) : null;
+        return found?.name || fallbackTypes?.[id] || `Type ${id}`;
+    };
 
-    useEffect(()=>{
+    const rows = (resp) => (Array.isArray(resp?.data) ? resp.data : []);
+    const rangeRows = useMemo(() => rows(rangeResp), [rangeResp]);
+    const monthRows = useMemo(() => rows(monthResp), [monthResp]);
+    const yearRows = useMemo(() => rows(yearResp), [yearResp]);
+    const thisYearRows = useMemo(() => rows(thisYearResp), [thisYearResp]);
 
-        setRangeBlockConsumptionQuery({
-            fromDate: energyFromDate,
-            toDate: energyToDate,
-            block_id: getBlockDetail?.data?.id 
+    const isToday = (r) => String(r.date_taken).slice(0, 10) === today;
+    const todayKwh = useMemo(() => sumBy(monthRows.filter(isToday), "total_consumption"), [monthRows, today]); // eslint-disable-line react-hooks/exhaustive-deps
+    const monthKwh = useMemo(() => sumBy(monthRows, "total_consumption"), [monthRows]);
+    const yearKwh = useMemo(() => sumBy(thisYearRows, "total_consumption"), [thisYearRows]);
+    const rangeKwh = useMemo(() => sumBy(rangeRows, "total_consumption"), [rangeRows]);
+
+    // kWh this month per meter, for the device table
+    const monthByImei = useMemo(() => {
+        const m = {};
+        monthRows.forEach((r) => { m[r.imei] = (m[r.imei] || 0) + (num(r?.data?.total_consumption) || 0); });
+        return m;
+    }, [monthRows]);
+
+    const devices = useMemo(() => rows(devicesResp).map((x) => {
+        const data = parseData(x.data);
+        const lastOnline = getLastOnline({ ...x, data });
+        return {
+            ...x,
+            data,
+            lastOnline,
+            online: isOnlineAt(lastOnline),
+            supplyOn: data.output !== undefined && data.output !== null ? Number(data.output) === 0 : null,
+            disabled: Number(data.disabled) === 1,
+        };
+    }), [devicesResp]);
+
+    const counts = useMemo(() => ({
+        total: devices.length,
+        online: devices.filter((x) => x.online).length,
+        supplyOff: devices.filter((x) => x.supplyOn === false).length,
+        disabled: devices.filter((x) => x.disabled).length,
+    }), [devices]);
+
+    const filtered = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return devices.filter((x) => {
+            if (q && !String(x.imei).toLowerCase().includes(q)) return false;
+            if (statusFilter === "online") return x.online;
+            if (statusFilter === "offline") return !x.online;
+            if (statusFilter === "disabled") return x.disabled;
+            return true;
         });
+    }, [devices, search, statusFilter]);
 
-    },[energyFromDate,energyToDate]);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    const currentPage = Math.min(page, totalPages);
+    const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
+    /* ---------- charts ---------- */
 
-    useEffect(()=>{
-        setYearlyBlockConsumptionQuery({
-            year: yearCons,
-            block_id: getBlockDetail?.data.id 
+    const dailyChart = useMemo(() => {
+        const byDay = {};
+        rangeRows.forEach((r) => {
+            const k = String(r.date_taken).slice(0, 10);
+            byDay[k] = (byDay[k] || 0) + (num(r?.data?.total_consumption) || 0);
         });
-
-    },[yearCons]);
-
-
-
-
-    useEffect(()=>{ // monitors changes in range and block consumption
-         if(getBlockRangeConsumption?.data){
-             setBlockRangeConsumption(getBlockRangeConsumption.data);
-             setUpRangeConsumptionGraph(getBlockRangeConsumption.data);
-         }
-
-         if(getBlockYearlyConsumption?.data){
-            setUpYearlyConsumptionGraph(getBlockYearlyConsumption.data);
-         }
-    },[
-        getBlockRangeConsumption,
-        getBlockYearlyConsumption,
-        energyConsImei,
-        yearConsImei
-    ]);
-    
-
-
-    const setUpRangeConsumptionGraph = (data)=>{
-        var sumGrid = 0;
-        var sumGen = 0;
-        var sumSolar = 0;
-        var sumBattery = 0;
-
-        /// ckkk
-
-        if(energyConsImei && energyConsImei != ""){ // if imei was selected, filter for a particular imei
-            data = data.filter((x)=>{
-                if(x.imei == energyConsImei){
-                    return true;
-                }
-                else{
-                    return false;
-                }
-            })
+        const labels = [];
+        const values = [];
+        for (let i = rangeDays - 1; i >= 0; i--) {
+            const dt = daysAgo(i);
+            labels.push(`${dt.getDate()} ${MONTHS[dt.getMonth()]}`);
+            values.push(+(byDay[isoDate(dt)] || 0).toFixed(2));
         }
+        return {
+            labels,
+            datasets: [{
+                label: "kWh", data: values,
+                backgroundColor: "rgba(59, 130, 246, 0.85)", hoverBackgroundColor: "#3b82f6",
+                borderRadius: 4, maxBarThickness: 22,
+            }],
+        };
+    }, [rangeRows, rangeDays]);
 
-        setBlockRangeConsumption(data);
-
-        if(data){
-            data?.forEach(x=>{ // count different consumptions sources
-               sumGrid = (sumGrid/1) + (x.data.grid_consumption/1);
-               sumGen = (sumGen/1) + (x.data.gen_consumption/1);
-               sumSolar = (sumSolar/1) + (x.data.solar_consumption/1);
-               sumBattery = (sumBattery/1) + (x.data.battery_consumption/1);
-           })
-        }
-
-       setEnergyConsPieData({ // populate the consumptions to graph
-            labels: ['Grid', 'Gen', 'Solar','Battery'],
-            datasets: [
-                {
-                label: 'Energy Distribution',
-                data: [sumGrid, sumGen, sumSolar, sumBattery],
-                backgroundColor: ['#1f6feb', '#f5b301', '#12a150', '#8b5cf6'],
-                borderColor: '#ffffff',
-                borderWidth: 2,
-                },
-            ],
+    const monthlyChart = useMemo(() => {
+        const sums = Array(12).fill(0);
+        yearRows.forEach((r) => {
+            const m = Number(r.month_taken) - 1;
+            if (m >= 0 && m < 12) sums[m] += num(r?.data?.total_consumption) || 0;
         });
-    }
-    
+        return {
+            labels: MONTHS,
+            datasets: [{
+                label: "kWh", data: sums.map((v) => +v.toFixed(2)),
+                backgroundColor: "rgba(245, 179, 1, 0.9)", hoverBackgroundColor: "#f5b301",
+                borderRadius: 6, maxBarThickness: 28,
+            }],
+        };
+    }, [yearRows]);
+    const yearTotal = monthlyChart.datasets[0].data.reduce((a, b) => a + b, 0);
 
-    const setUpYearlyConsumptionGraph = (data)=>{
-        var sumGrid = 0;
-        var sumGen = 0;
-        var sumSolar = 0;
-        var sumBattery = 0;
+    const sourceMix = useMemo(() => {
+        const items = [
+            ["Grid", sumBy(rangeRows, "grid_consumption")],
+            ["Generator", sumBy(rangeRows, "gen_consumption")],
+            ["Solar", sumBy(rangeRows, "solar_consumption")],
+            ["Battery", sumBy(rangeRows, "battery_consumption")],
+        ];
+        return { items, total: items.reduce((t, [, v]) => t + v, 0) };
+    }, [rangeRows]);
 
-        /// create object to hold different monts data using hash key data structure
+    /* ---------- states ---------- */
 
-        var monthlySum = {"1":0,"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":0,"10":0,"11":0,"12":0};
-        
-        if(data){
-
-            if(yearConsImei && yearConsImei != ""){ // if imei was selected, filter for a particular imei
-                data = data?.filter((x)=>{
-                    if(x.imei == yearConsImei){
-                        return true;
-                    }
-                    else{
-                        return false;
-                    }
-                });
-            }
-           
-            data?.forEach(x=>{
-                // the division by 1 converts the number string to number
-                monthlySum[x.month_taken] = (monthlySum[x.month_taken]/1) + (x?.data.total_consumption/1);
-            });
-
-        }
-
-        setBlockYearlyConsumption(monthlySum);
-
-        setConstSummaryData({
-            labels: ['January', 'February', 'March', 'April', 'May','June','July','August','September','October','November','December'], // X-axis labels
-            datasets: [
-              {
-                label: 'Energy (kwh)',
-                data: Object.values(monthlySum),
-                backgroundColor: 'rgba(75, 192, 192, 0.6)', // Bar color
-              },
-              {
-                label: 'Gas (kg)',
-                data: [28, 48, 40, 19, 86,88,30, 43, 48, 15, 89,81],
-                backgroundColor: 'rgba(255, 99, 132, 0.6)',
-              }
-            ],
-        });
-
-    }
-    
-    
-
-
-
-
-    const [energyConsPieData,setEnergyConsPieData] = useState({
-        labels: ['Gen', 'Grid', 'Inverter','Battery'],
-        datasets: [
-            {
-            label: 'Energy Distribution',
-            data: [300, 150, 100, 70],
-            backgroundColor: ['#1f6feb', '#f5b301', '#12a150', '#8b5cf6'],
-            borderColor: '#ffffff',
-            borderWidth: 2,
-            },
-        ],
-    });
-
-
-    // Define chart options
-    const [pieOptions,setPieOptions] = useState({
-        responsive: true,
-        plugins: {
-            legend: {
-            position: 'top', // Position of the legend (top, bottom, left, right)
-            },
-            tooltip: {
-            enabled: true, // Enable tooltips
-            },
-        },
-    });
-
-
-    const [consSummaryData,setConstSummaryData] = useState({
-        labels: ['January', 'February', 'March', 'April', 'May','June','July','August','September','October','November','December'], // X-axis labels
-        datasets: [
-          {
-            label: 'Energy (kwh)',
-            data: [65, 59, 80, 81, 56,40,65, 52, 84, 80, 55,43],
-            backgroundColor: 'rgba(75, 192, 192, 0.6)', // Bar color
-          },
-          {
-            label: 'Gas (kg)',
-            data: [28, 48, 40, 19, 86,88,30, 43, 48, 15, 89,81],
-            backgroundColor: 'rgba(255, 99, 132, 0.6)',
-          }
-        ],
-    });
-
-    const [stackedBarGraphOption,setStackedBarGraphOption] = useState({
-        responsive: true,
-        plugins: {
-          legend: {
-            position: 'top', // Position of the legend
-          },
-          title: {
-            display: true,
-            text: 'Multiple Bar Chart Example', // Chart title
-          },
-        },
-        scales: {
-          x: {
-            stacked: false, // Set to true if you want the bars to stack
-          },
-          y: {
-            beginAtZero: true,
-          },
-        },
-    });
-
-
-    const [blockDeviceDistributionData,setBlockDeviceDistributionData] = useState({
-        labels: ["Prepaid meter","Smart home","Kike meter","Gen starter","Gateway","Auto bidder","Inverter","Auto gen","Obidder Meter"], // X-axis labels
-        datasets: [
-          {
-            label: 'Device Distribution',
-            data: deviceTypeCount,
-            backgroundColor: 'rgba(75, 192, 192, 0.6)',
-            borderColor: 'rgba(75, 192, 192, 1)',
-            borderWidth: 1,
-          }
-        ],
-    });
-
-    const [blockDeviceDistributionOption,setBlockDeviceDistributionOption] = useState({
-        responsive: true,
-        plugins: {
-          legend: {
-            position: 'top', // Position of the legend
-          },
-          title: {
-            display: true,
-            text: 'Multiple Bar Chart Example', // Chart title
-          },
-        },
-        indexAxis: 'y', // Change the axis to make it horizontal
-        scales: {
-          x: {
-            stacked: false, // Set to true if you want the bars to stack
-          },
-          y: {
-            beginAtZero: true,
-          },
-        },
-    });
-
-
-    const [gasConsProfileData,setGasConsProfileData] = useState({
-        labels: ["January", "February", "March", "April", "May", "June","July","August","September","October","November","December"],
-        datasets: [
-          {
-            label: "Cooking Hours",
-            data: [30, 45, 28, 80, 99, 43],
-            borderColor: "rgba(75, 192, 192, 1)",
-            backgroundColor: "rgba(75, 192, 192, 0.2)",
-            tension: 0.4,
-            pointBackgroundColor: "rgba(75, 192, 192, 1)",
-          },
-          {
-            label: "Gas Consumed",
-            data: [40, 55, 38, 70, 120, 60],
-            borderColor: "rgba(255, 99, 132, 1)",
-            backgroundColor: "rgba(255, 99, 132, 0.2)",
-            tension: 0.4,
-            pointBackgroundColor: "rgba(255, 99, 132, 1)",
-          },
-        ],
-      });
-    
-      const [gasConsProfileOption,setGasConsProfileOption] = useState({
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: {
-            position: "top",
-          },
-          tooltip: {
-            enabled: true,
-          },
-        },
-        scales: {
-          x: {
-            beginAtZero: true,
-          },
-          y: {
-            beginAtZero: true,
-          },
-        },
-      });
-
-
-      useEffect(()=>{
-        if(reference){
-            refetchBlock();
-            refetchBlockDevices();
-            getDeviceTypeQuantity();
-        }
-    },[
-        reference
-    ]);
-    
-    useEffect(()=>{},[blockDeviceDistributionData,blockDevices]);
-
-    useEffect(()=>{
-         
-         const interval = setInterval(()=>{
-            refetchBlock();
-            refetchBlockDevices();
-            getDeviceTypeQuantity();
-         },10000);
-
-
-         // clear when unmouted
-
-         return ()=> clearInterval(interval);
-
-    },[]);
-
-    useEffect(()=>{
-         if(getBlockDetail){
-            setMyBlockDetail(getBlockDetail.data);
-            setYearlyBlockConsumptionQuery({
-                year: (new Date()).getFullYear(),
-                block_id: getBlockDetail?.data.id
-            });
-        
-            setRangeBlockConsumptionQuery({
-                fromDate: (new Date()).toISOString().split("T")[0],
-                toDate: (new Date()).toISOString().split("T")[0],
-                block_id: getBlockDetail?.data.id
-            });
-         }
-
-         if(getBlockDevices){
-            setBlockDevices(getBlockDevices.data)
-         }
-    },[
-        getBlockDetail,
-        getBlockDevices,
-    ]);
-
-
-    const getDeviceTypeQuantity = ()=>{
-        var quantity = 0;
-        var tempDeviceTypeCount = [0,0,10,0,0,0,0,0,0];
-        console.log(blockDevices);
-        if(blockDevices?.length){
-            blockDevices.forEach(x=>{
-                 tempDeviceTypeCount[x.device_type - 1] += 1;
-            });
-
-            setDeviceTypeCount(tempDeviceTypeCount);
-        }
-
-        console.log(tempDeviceTypeCount);
-        
-        setBlockDeviceDistributionData(
-            {
-                labels: ["Prepaid meter","Smart home","Kike meter","Gen starter","Gateway","Auto bidder","Inverter","Auto gen","Obidder Meter"], // X-axis labels
-                datasets: [
-                  {
-                    label: 'Device Distribution',
-                    data: tempDeviceTypeCount,
-                    backgroundColor: 'rgba(75, 192, 192, 0.6)',
-                    borderColor: 'rgba(75, 192, 192, 1)',
-                    borderWidth: 1,
-                  }
-                ],
-            }
+    if (isLoading) {
+        return (
+            <div className="dd">
+                <div className="dd-skeleton dd-skeleton--hero" />
+                <div className="dd-kpis">{[0, 1, 2, 3].map((i) => <div key={i} className="dd-skeleton dd-skeleton--kpi" />)}</div>
+                <div className="dd-skeleton dd-skeleton--panel" />
+            </div>
         );
     }
 
+    if (!block) {
+        return (
+            <div className="dd">
+                <div className="dd-panel dd-error">
+                    <i className="fas fa-building" />
+                    <h2>Couldn't load block {reference}</h2>
+                    <p>{isError ? (error?.data?.message || "The server could not be reached.") : "No block with this reference was found."}</p>
+                    <div className="dd-error__actions">
+                        <button className="btn btn-secondary" onClick={() => navigate("/dashboard/blocks")}>
+                            <i className="fas fa-arrow-left" /> All blocks
+                        </button>
+                        <button className="btn btn-primary" onClick={refreshAll}>
+                            <i className="fas fa-redo" /> Try again
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
+    const blockData = parseData(block.data);
+    // source is what the block's energy-source monitor last saw: 1 grid, 2 generator, 0 no supply.
+    // A block without a monitor has no source and runs on grid.
+    const powerMix = powerMixFromBlock(block, blockData);
+    const SOURCE_LABELS = { 0: "No supply", 1: "Grid", 2: "Generator", 3: "Solar", 4: "Battery" };
+    const hasSource = blockData?.source !== undefined && blockData?.source !== null && blockData?.source !== "";
+    const sourceName = hasSource
+        ? (SOURCE_LABELS[Number(blockData.source)] || energySource?.[blockData.source] || "")
+        : (powerMix && !powerMix.monitored ? "Grid (no monitor)" : "");
+    const point = coords(block);
+    const mapsLink = point ? `https://www.google.com/maps?q=${point.lat},${point.lng}` : null;
 
     return (
-        <>
-           <ProgressSpinner  show={showSpinner} />
-           <div className="container-fluid">
-                <div className="card">
-                    <div className="card-header">
-                         <h1 className="card-title">Block Detail</h1>
+        <div className="dd">
+            {/* ---------- hero ---------- */}
+            <section className="dd-hero">
+                <button className="dd-back" onClick={() => navigate("/dashboard/blocks")} aria-label="Back to blocks">
+                    <i className="fas fa-arrow-left" />
+                </button>
+                <div className="dd-hero__icon"><i className="fas fa-building" /></div>
+                <div className="dd-hero__id">
+                    <div className="dd-hero__type">Block{block.merchant?.name ? ` · ${block.merchant.name}` : ""}</div>
+                    <h1>{block.name || block.reference}</h1>
+                    <div className="dd-hero__meta">
+                        <span className="dd-mono"><i className="fas fa-hashtag" /> {block.reference}</span>
+                        {block.address ? <span><i className="fas fa-map-marker-alt" /> {block.address}</span> : null}
                     </div>
-                    <div className="card-body" style={{width:'100%',height:'85vh',overflowY: 'auto'}}>
-                    
-                          <div className="row">
+                </div>
+                <div className="dd-hero__status">
+                    <span className={`ow-pill ${sourceName ? "ow-pill--info" : "ow-pill--muted"}`}>
+                        <i className="fas fa-bolt" /> {sourceName || "No power source"}
+                    </span>
+                    <span className="ow-pill ow-pill--success">{counts.online} online</span>
+                    {counts.total - counts.online > 0 && <span className="ow-pill ow-pill--muted">{counts.total - counts.online} offline</span>}
+                    {counts.disabled > 0 && <span className="ow-pill ow-pill--danger">{counts.disabled} disabled</span>}
+                </div>
+                <div className="dd-hero__actions">
+                    <button className="btn btn-secondary" onClick={refreshAll} disabled={refreshing} title="Refresh now">
+                        <i className={`fas fa-sync-alt ${refreshing ? "fa-spin" : ""}`} /> Refresh
+                    </button>
+                </div>
+            </section>
 
-                              <div className="col-md-12 col-lg-12 col-sm-12">
-                                    <div className="card">
-                                        <div className="card-header">
-                                            <h1 className="card-title">Basic Block Info</h1>
-                                        </div>
-                                        <div className="card-body" style={{width:'100%'}}>
-                                            <div className="row">
-                                                <div className="col-md-4 col-lg-4 col-sm-12">
-                                                    <iframe src={`https://maps.google.com/maps?q='+${myBlockDetail?.latitude ? myBlockDetail?.latitude : 0}+','+${myBlockDetail?.longitude ? myBlockDetail?.longitude : 0}+'&hl=es&z=14&amp;output=embed`}
-                                                        style={{border:0,width:'100%',height:450}} 
-                                                        allowfullscreen="" 
-                                                        loading="lazy" 
-                                                        referrerpolicy="no-referrer-when-downgrade"
-                                                    >
-
-                                                    </iframe>
-                                                </div>
-                                                <div className="col-md-8 col-lg-8 col-sm-12" style={{boxShadow:'1px',height: 450,padding:20,paddingTop: 0}}>
-                                                    <table className="table table-bordered">
-                                                        <thead>
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Name</th>
-                                                                <th style={{width:'80%'}}>{myBlockDetail?.name}</th>
-                                                            </tr>
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Reference</th>
-                                                                <th style={{width:'80%'}}>{myBlockDetail?.reference}</th>
-                                                            </tr>
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Capacity</th>
-                                                                <th style={{width:'80%'}}>{myBlockDetail?.capacity}</th>
-                                                            </tr>
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Address</th>
-                                                                <th style={{width:'80%'}}>{myBlockDetail?.address}</th>
-                                                            </tr>
-                                    
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Merchant</th>
-                                                                <th style={{width:'80%'}}>{myBlockDetail?.merchant?.name}</th>
-                                                            </tr>
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Total Device</th>
-                                                                <th style={{width:'80%'}}>
-                                                                    {blockDevices?.length ? blockDevices?.length+" Devices" : "0 Devices"} 
-                                                                </th>
-                                                            </tr>
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Percentage Loading</th>
-                                                                <th style={{width:'80%'}}></th>
-                                                            </tr>
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Energy Source</th>
-                                                                <th style={{width:'80%'}}>{energySource[myBlockDetail?.data?.source]}</th>
-                                                            </tr>
-                                                            <tr>
-                                                                <th style={{width:'20%'}}>Peak Load</th>
-                                                                <th style={{width:'80%'}}></th>
-                                                            </tr>
-                                                        </thead>
-                                                    </table>
-                                                </div>
-                                            </div>
-
-                                        </div>
-                                    </div>
-                              </div>
-                              <hr />
-
-
-                              <div className="col-md-12 col-lg-12 col-sm-12">
-                                    <div className="card">
-                                        <div className="card-header">
-                                            <h1 className="card-title">Realtime analysis</h1>
-                                        </div>
-                                        <div className="card-body" style={{width:'100%',height:'75vh',position:'relative'}}>
-                                                
-                                                {
-                                                    myBlockDetail?.data?.source == 1
-                                                    ?<>
-                                                        <img style={{position:'absolute',left:'20%',top:'42%',transform: 'rotate(-90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                        <img style={{position:'absolute',left:'25%',top:'42%',transform: 'rotate(-90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                        <img style={{position:'absolute',left:'30%',top:'42%',transform: 'rotate(-90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                        <img style={{position:'absolute',left:'35%',top:'42%',transform: 'rotate(-90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                        <img style={{position:'absolute',left:'40.5%',top:'42%',transform: 'rotate(-90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />  
-                                                    </>
-                                                    :<></>
-                                                }
-
-
-                                                {
-                                                    myBlockDetail?.data?.source == 2
-                                                    ?<>
-                                                       <img style={{position:'absolute',right:'20%',top:'42%',transform: 'rotate(90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                       <img style={{position:'absolute',right:'25%',top:'42%',transform: 'rotate(90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                       <img style={{position:'absolute',right:'30%',top:'42%',transform: 'rotate(90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                       <img style={{position:'absolute',right:'35%',top:'42%',transform: 'rotate(90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                       <img style={{position:'absolute',right:'40.5%',top:'42%',transform: 'rotate(90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                       <img style={{position:'absolute',right:'43%',top:'42%',transform: 'rotate(90deg)'}} src={require('../../../../assets/img/arrow_down.gif')} />                                                    
-                                                    </>
-                                                    :<></>
-                                                }
-
-
-                                                {
-                                                    myBlockDetail?.data?.source == 3
-                                                    ?<>
-                                                        <img style={{position:'absolute',left:'48%',top:'15%'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                        <img style={{position:'absolute',left:'48%',top:'25%'}} src={require('../../../../assets/img/arrow_down.gif')} />
-                                                    </>
-                                                    :<></>
-                                                } 
-
-
-                                                {
-                                                    myBlockDetail?.data?.source == 4
-                                                    ?<>
-                                                       <img style={{position:'absolute',right:'48%',bottom:'32%',transform: 'rotate(90deg)'}} src={require('../../../../assets/img/arrow_left.gif')} />
-                                                       <img style={{position:'absolute',right:'48%',bottom:'20%',transform: 'rotate(90deg)'}} src={require('../../../../assets/img/arrow_left.gif')} />                                                 
-                                                    </>
-                                                    :<></>
-                                                }                                                       
-
-                                               
-                                                
-                                                <div style={{width:100,height:100,position:'absolute', bottom:'5%',left:'45%'}}>
-                                                    <img style={{width:100,height:100}} src={require('../../../../assets/img/battery.png')} />
-                                                </div>
-                                                
-                                                
-                                                <div style={{width:100,height:100,position:'absolute', top:'40%',right:'10%'}}>
-                                                    <img style={{width:100,height:100}} src={require('../../../../assets/img/generator.png')} />
-                                                </div>
-
-                                                <div style={{width:100,height:100,position:'absolute', top:'40%',left:'10%'}}>
-                                                    <img style={{width:100,height:100}} src={require('../../../../assets/img/grid.jpeg')} />
-                                                </div>
-
-                                                <div style={{width:100,height:100,position:'absolute', top:'40%',left:'45%'}}>
-                                                    <img style={{width:100,height:100}} src={require('../../../../assets/img/house.png')} />
-                                                </div>
-
-                                                <div style={{width:100,height:100,position:'absolute', top:'5%',left:'45%'}}>
-                                                    <img style={{width:100,height:100}} src={require('../../../../assets/img/solar.jpeg')} />
-                                                </div>
-                                        </div>
-                                    </div>
-                              </div>
-
-                              <div className="col-md-12 col-lg-12 col-sm-12">
-                                    <div className="card">
-                                        <div className="card-header">
-                                            <h1 className="card-title">Energy Consumption</h1>
-                                            <div className="row" style={{justifyContent:'flex-end'}}>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">Imei</i>
-                                                        </span>
-                                                        <input class="form-control" type="text" value={energyConsImei} onChange={(e)=>setEnergyConsImei(e.target.value)} />
-                                                    </div>
-                                                </div>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">From</i>
-                                                        </span>
-                                                        <input class="form-control" type="date" value={energyFromDate} onChange={(e)=>setEnergyFromDate(e.target.value)} />
-                                                    </div>
-                                                </div>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">To</i>
-                                                        </span>
-                                                        <input class="form-control" type="date" value={energyToDate} onChange={(e)=>setEnergyToDate(e.target.value)} />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="card-body" style={{width:'100%',height:'500px',overflowY: 'hidden'}}>
-                                              <div className="row">
-                                                    <div className="col-md-4 col-lg-4 col-sm-12">
-                                                            <Doughnut  data={energyConsPieData} options={pieOptions} />
-                                                    </div>
-                                                    <div className="col-md-8 col-lg-8 col-sm-12" style={{overflowY:'auto',height:'450px'}}>
-                                                            <table className="table table-bordered">
-                                                                <thead>
-                                                                    <tr>
-                                                                        <th>#</th>
-                                                                        <th>Date</th>
-                                                                        <th>Imei</th>
-                                                                        <th>Grid</th>
-                                                                        <th>Gen</th>
-                                                                        <th>Solar</th>
-                                                                        <th>Battery</th>
-                                                                        <th>Total</th>
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody >
-                                                                   {
-                                                                     blockRangeConsumption.map((data,index)=>{
-                                                                          return (
-                                                                              <tr key={index}>
-                                                                                 <td>{index + 1}</td>
-                                                                                 <td>{data?.date_taken}</td>
-                                                                                 <td>{data?.imei}</td>
-                                                                                 <td>{data?.data.grid_consumption.toFixed(2)}</td>
-                                                                                 <td>{data?.data.gen_consumption.toFixed(2)}</td>
-                                                                                 <td>{data?.data.solar_consumption.toFixed(2)}</td>
-                                                                                 <td>{data?.data.battery_consumption.toFixed(2)}</td>
-                                                                                 <td>{data?.data.total_consumption.toFixed(2)}</td>
-                                                                              </tr>
-                                                                          );
-                                                                     })
-                                                                   }
-                                                                </tbody>
-                                                            </table>                                               
-                                                    </div>
-                                              </div>
-                                        </div>
-                                    </div>
-                              </div>
-
-
-                              <div className="col-md-12 col-lg-12 col-sm-12">
-                                    <div className="card">
-                                        <div className="card-header">
-                                            <h1 className="card-title">Kike Cooking Gas Consumption (kg)</h1>
-                                            <div className="row" style={{justifyContent:'flex-end'}}>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">Imei</i>
-                                                        </span>
-                                                        <input class="form-control" type="text" value={gasConsImei} onChange={(e)=>setGasConsImei(e.target.value)} />
-                                                    </div>
-                                                </div>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">From</i>
-                                                        </span>
-                                                        <input class="form-control" type="date" value={gasFromDate} onChange={(e)=>setGasFromDate(e.target.value)} />
-                                                    </div>
-                                                </div>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">To</i>
-                                                        </span>
-                                                        <input class="form-control" type="date" value={gasToDate} onChange={(e)=>setGasToDate(e.target.value)} />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="card-body" style={{width:'100%',height:'50vh',overflowY: 'auto'}}>
-
-                                            <div className="row">
-
-                                                <div className="col-md-6 col-lg-6 col-sm-12" style={{height:'40vh',overflowY:'auto'}}>
-                                                      <Line  data={gasConsProfileData} options={gasConsProfileOption} />                                                    
-                                                </div>
-
-                                                <div className="col-md-6 col-lg-6 col-sm-12" style={{height:'40vh',overflowY:'auto'}}>
-                                                    <table className="table table-bordered">
-                                                        <thead>
-                                                            <tr>
-                                                                <th>#</th>
-                                                                <th>Imei</th>
-                                                                <th>Cooking Hour</th>
-                                                                <th>Gas Consumed (kg)</th>
-                                                                <th></th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody>
-                                                            
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-
-                                            </div>
-
-                                        </div>
-                                    </div>
-                              </div>
-
-
-                              <div className="col-md-12 col-lg-12 col-sm-12">
-                                    <div className="card">
-                                        <div className="card-header">
-                                            <h1 className="card-title">Summary For the year</h1>
-                                            <div className="row" style={{justifyContent:'flex-end'}}>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">Imei</i>
-                                                        </span>
-                                                        <input class="form-control" type="text" value={yearConsImei} onChange={(e)=>setYearConsImei(e.target.value)} />
-                                                    </div>
-                                                </div>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">Year</i>
-                                                        </span>
-                                                        <input class="form-control" type="text" value={yearCons} onChange={(e)=>setYearCons(e.target.value)} />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="card-body" style={{width:'100%',overflowY: 'hidden',height:'50vh'}}>
-                                             <div className="row">
-
-                                                    <div className="col-md-6 col-lg-6 col-sm-12">
-                                                          <Bar data={consSummaryData} options={stackedBarGraphOption} />
-                                                    </div>
-                                                    <div className="col-md-6 col-lg-6 col-sm-12" style={{height:'40vh',overflowY:'auto'}}>
-                                                        <table className="table table-bordered">
-                                                            <thead>
-                                                                <tr>
-                                                                    <th>Month</th>
-                                                                    <th>Energy cons (kwh)</th>
-                                                                    <th>Gas cons (kg)</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                <tr>
-                                                                    <td>January</td>
-                                                                    <td>{blockYearlyConsumption["1"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>February</td>
-                                                                    <td>{blockYearlyConsumption["2"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>March</td>
-                                                                    <td>{blockYearlyConsumption["3"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>April</td>
-                                                                    <td>{blockYearlyConsumption["4"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>May</td>
-                                                                    <td>{blockYearlyConsumption["5"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>June</td>
-                                                                    <td>{blockYearlyConsumption["6"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>July</td>
-                                                                    <td>{blockYearlyConsumption["7"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>August</td>
-                                                                    <td>{blockYearlyConsumption["8"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>September</td>
-                                                                    <td>{blockYearlyConsumption["9"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>October</td>
-                                                                    <td>{blockYearlyConsumption["10"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>November</td>
-                                                                    <td>{blockYearlyConsumption["11"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                                <tr>
-                                                                    <td>December</td>
-                                                                    <td>{blockYearlyConsumption["12"].toFixed(2)}</td>
-                                                                    <td>0</td>
-                                                                </tr>
-                                                            </tbody>
-                                                        </table>
-                                                    </div>
-
-                                             </div>
-                                        </div>
-                                    </div>
-                              </div>
-
-
-
-                              <div className="col-md-12 col-lg-12 col-sm-12">
-                                    <div className="card">
-                                        <div className="card-header">
-                                            <h1 className="card-title">Block Devices</h1>
-                                            <div className="row" style={{justifyContent:'flex-end'}}>
-
-                                                <div className='col-md-3 col-lg-3 col-sm-12'>
-                                                    <div class="input-group">
-                                                        <span class="input-group-prepend">
-                                                            <i class="input-group-text">Imei</i>
-                                                        </span>
-                                                        <input class="form-control" type="text" value={blockDevicesImei} onChange={(e)=>setBlockDevicesImei(e.target.value)} />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="card-body" style={{width:'100%',overflowY: 'hidden',height:'50vh'}}>
-                                             <div className="row">
-                                                    <div className="col-md-12 col-lg-12 col-sm-12" style={{height:'40vh',overflowY:'auto'}}>
-                                                        <table className="table table-bordered">
-                                                            <thead>
-                                                                <tr>
-                                                                    <th>#</th>
-                                                                    <th>Imei</th>
-                                                                    <th>Type</th>
-                                                                    <th>Status</th>
-                                                                    <th>Active</th>
-                                                                    <th></th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                {
-                                                                    blockDevices?.length
-                                                                    ? blockDevices.map((x,y)=>
-                                                                    <tr>
-                                                                        <td>{y + 1}</td>
-                                                                        <td>{x.imei.substring(0,16)}</td>
-                                                                        <td>{deviceTypes[x?.device_type]}</td>
-                                                                        <td>{x?.data?.output == 0 ? <span className="ow-pill ow-pill--success">On</span> : <span className="ow-pill ow-pill--muted">Off</span>}</td>
-                                                                        <td>{x?.data?.disabled == 1 ? <span className="ow-pill ow-pill--danger">Disabled</span> : <span className="ow-pill ow-pill--success">Active</span>}</td>
-                                                                        <td>
-                                                                            <button onClick={()=>navigate('/dashboard/device_detail/'+x.imei)} className="btn btn-primary">
-                                                                                <i className="fa fa-eye"></i>
-                                                                            </button>                                       
-                                                                        </td>
-                                                                    </tr>
-                                                                    )
-                                                                    :<></>
-                                                                }
-                                                            </tbody>
-                                                        </table>
-                                                    </div>
-
-                                             </div>
-                                        </div>
-                                    </div>
-                              </div>
-
-
-
-                          </div>
-                    
-                    </div> 
-                </div>  
+            {/* ---------- KPIs ---------- */}
+            <div className="dd-kpis">
+                <Kpi
+                    icon="fas fa-tachometer-alt" tone="blue" label="Meters"
+                    value={devicesLoading ? "—" : String(counts.total)}
+                    hint={devicesLoading ? "Loading…" : `${counts.online} online · ${counts.supplyOff} supply off`}
+                />
+                <Kpi icon="far fa-sun" tone="green" label="Used today" value={fmt(todayKwh, 2)} unit="kWh" hint={today} />
+                <Kpi icon="far fa-calendar-alt" tone="violet" label="This month" value={fmt(monthKwh, 2)} unit="kWh" hint={`Since ${monthStart}`} />
+                <Kpi icon="fas fa-chart-line" tone="amber" label={`${thisYear} so far`} value={fmt(yearKwh, 1)} unit="kWh" hint={block.capacity ? `Capacity ${block.capacity}` : "All meters in this block"} />
             </div>
-        </>
+
+            {/* ---------- consumption ---------- */}
+            <div className="dd-grid dd-grid--2-1">
+                <Panel
+                    title="Daily consumption"
+                    subtitle={`${fmt(rangeKwh, 2)} kWh in the last ${rangeDays} days, all meters`}
+                    actions={
+                        <Segmented
+                            value={rangeDays}
+                            onChange={setRangeDays}
+                            options={[{ value: 7, label: "7D" }, { value: 30, label: "30D" }, { value: 90, label: "90D" }]}
+                        />
+                    }
+                >
+                    <div className={`dd-chart ${rangeLoading ? "is-loading" : ""}`}>
+                        {rangeRows.length ? <Bar data={dailyChart} options={barOptions} /> : <Empty>No consumption recorded in this period</Empty>}
+                    </div>
+                </Panel>
+                <Panel title="Energy sources" subtitle="Live supply and consumption by source">
+                    <PowerMix mix={powerMix} />
+                    <div className="dd-mix__sub">Consumption by source, last {rangeDays} days</div>
+                    {sourceMix.total > 0
+                        ? <SourceBars items={sourceMix.items} total={sourceMix.total} />
+                        : <Empty icon="fas fa-solar-panel">No source breakdown in this period</Empty>}
+                </Panel>
+            </div>
+
+            <div className="dd-grid dd-grid--2-1">
+                <Panel
+                    className="bd-fill"
+                    title="Monthly consumption"
+                    subtitle={`${fmt(yearTotal, 1)} kWh in ${year}`}
+                    actions={<YearPicker year={year} onChange={setYear} />}
+                >
+                    <div className={`dd-chart ${yearLoading ? "is-loading" : ""}`}>
+                        {yearRows.length ? <Bar data={monthlyChart} options={barOptions} /> : <Empty>No consumption recorded in {year}</Empty>}
+                    </div>
+                </Panel>
+
+                <Panel
+                    title="Block info"
+                    actions={mapsLink
+                        ? <a className="btn btn-sm btn-secondary" href={mapsLink} target="_blank" rel="noreferrer"><i className="fas fa-external-link-alt" /> Open map</a>
+                        : null}
+                >
+                    <dl className="bd-info">
+                        <div><dt>Name</dt><dd>{block.name || "—"}</dd></div>
+                        <div><dt>Reference</dt><dd className="dd-mono">{block.reference}</dd></div>
+                        <div><dt>Merchant</dt><dd>{block.merchant?.name || "—"}</dd></div>
+                        <div><dt>Power source</dt><dd>{sourceName || "—"}</dd></div>
+                        <div><dt>Capacity</dt><dd>{block.capacity || "—"}</dd></div>
+                        <div><dt>Address</dt><dd>{block.address || "—"}</dd></div>
+                        <div>
+                            <dt>Location</dt>
+                            <dd className={point ? "dd-mono" : ""}>{point ? `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}` : "Not set"}</dd>
+                        </div>
+                    </dl>
+                    {point ? (
+                        <iframe
+                            title="Block location"
+                            className="bd-map"
+                            src={`https://maps.google.com/maps?q=${point.lat},${point.lng}&z=15&output=embed`}
+                            loading="lazy"
+                            referrerPolicy="no-referrer-when-downgrade"
+                        />
+                    ) : null}
+                </Panel>
+            </div>
+
+            {/* ---------- meters in the block ---------- */}
+            <Panel
+                className="bd-devices"
+                title="Meters in this block"
+                subtitle={devicesLoading ? "Loading…" : `${counts.total} meter${counts.total === 1 ? "" : "s"}`}
+                actions={
+                    <div className="bd-filters">
+                        <Segmented
+                            value={statusFilter}
+                            onChange={setStatusFilter}
+                            options={[
+                                { value: "all", label: "All" },
+                                { value: "online", label: "Online" },
+                                { value: "offline", label: "Offline" },
+                                { value: "disabled", label: "Disabled" },
+                            ]}
+                        />
+                        <div className="bd-search">
+                            <i className="fas fa-search" />
+                            <input
+                                className="form-control form-control-sm"
+                                type="search"
+                                placeholder="Search IMEI"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                            />
+                        </div>
+                    </div>
+                }
+            >
+                <div className="bd-table-wrap">
+                    <table className="table bd-table">
+                        <thead>
+                            <tr>
+                                <th>IMEI</th>
+                                <th>Type</th>
+                                <th>Last online</th>
+                                <th>Supply</th>
+                                <th>Status</th>
+                                <th className="text-end">This month</th>
+                                <th aria-label="Open" />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {devicesLoading ? (
+                                <tr><td colSpan={7} className="ow-table-empty">Loading meters…</td></tr>
+                            ) : devicesError ? (
+                                <tr><td colSpan={7} className="ow-table-empty">Could not load meters. <button className="btn btn-link p-0" onClick={refetchDevices}>Try again</button></td></tr>
+                            ) : !pageRows.length ? (
+                                <tr><td colSpan={7} className="ow-table-empty">{devices.length ? "No meters match these filters." : "No meters in this block yet."}</td></tr>
+                            ) : pageRows.map((x) => (
+                                <tr key={x.imei} className="bd-row" onClick={() => navigate(`/dashboard/device_detail/${x.imei}`)}>
+                                    <td>
+                                        <Link to={`/dashboard/device_detail/${x.imei}`} className="dd-mono" onClick={(e) => e.stopPropagation()}>{x.imei}</Link>
+                                    </td>
+                                    <td>{typeName(x.device_type)}</td>
+                                    <td title={formatDateTime(x.lastOnline)}>
+                                        <span className={`ow-dot ${x.online ? "ow-dot--online" : ""}`} /> {timeAgo(x.lastOnline)}
+                                    </td>
+                                    <td>
+                                        {x.supplyOn === null ? <span className="dd-muted">—</span>
+                                            : x.supplyOn ? <span className="ow-pill ow-pill--success">On</span>
+                                            : <span className="ow-pill ow-pill--danger">Off</span>}
+                                    </td>
+                                    <td>
+                                        {x.disabled ? <span className="ow-pill ow-pill--danger">Disabled</span> : <span className="ow-pill ow-pill--success">Enabled</span>}
+                                    </td>
+                                    <td className="text-end bd-num">{monthByImei[x.imei] !== undefined ? `${fmt(monthByImei[x.imei], 2)} kWh` : <span className="dd-muted">—</span>}</td>
+                                    <td className="text-end"><i className="fas fa-chevron-right dd-muted" /></td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                {filtered.length > PAGE_SIZE && (
+                    <div className="bd-pager">
+                        <span>
+                            {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} of <b>{filtered.length}</b>
+                        </span>
+                        <div>
+                            <button className="btn btn-sm btn-secondary" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} aria-label="Previous page">
+                                <i className="fas fa-chevron-left" />
+                            </button>
+                            <span className="bd-pager__page">Page {currentPage} of {totalPages}</span>
+                            <button className="btn btn-sm btn-secondary" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} aria-label="Next page">
+                                <i className="fas fa-chevron-right" />
+                            </button>
+                        </div>
+                    </div>
+                )}
+            </Panel>
+        </div>
     );
-}
+};
 
 export default BlockDetail;
