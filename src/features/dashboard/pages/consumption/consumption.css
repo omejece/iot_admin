@@ -1,0 +1,39 @@
+/* Consumption report (/dashboard/consumptions). Builds on ../devices/device.css. */
+
+.cs-head { padding: 1.1rem 1.25rem; gap: 1rem; }
+.cs-head__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.cs-head h1 { margin: 0; font-size: 1.25rem; font-weight: 700; color: var(--ow-text); letter-spacing: -.01em; }
+.cs-head p { margin: .2rem 0 0; font-size: .85rem; color: var(--ow-text-muted); }
+.cs-head__actions { display: flex; gap: .5rem; }
+
+.cs-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.cs-dates { display: flex; align-items: center; gap: .4rem; }
+.cs-dates input { width: 150px; }
+.cs-dates span { font-size: .8rem; color: var(--ow-text-muted); }
+.cs-block { width: auto; flex: 0 1 220px; min-width: 160px; }
+.cs-search { flex: 1 1 200px; max-width: 280px; }
+
+.cs-chart { height: 320px; }
+
+.cs-table-panel .dd-panel__body { padding: 0; }
+.cs-table-panel .dd-panel__head { flex-wrap: wrap; gap: .75rem; }
+.cs-table th, .cs-table td { white-space: nowrap; }
+.cs-num { font-variant-numeric: tabular-nums; }
+.cs-total { font-weight: 600; }
+.cs-nowrap { white-space: nowrap; }
+.cs-table tfoot td {
+  padding: .75rem 1.25rem; border-top: 2px solid var(--ow-border);
+  background: var(--ow-surface-muted); color: var(--ow-text);
+}
+
+.cs-share-col { width: 170px; }
+.cs-share-col small { display: block; margin-top: .2rem; font-size: .72rem; color: var(--ow-text-muted); }
+.cs-share { height: 6px; border-radius: 6px; background: var(--ow-surface-muted); overflow: hidden; }
+.cs-share span { display: block; height: 100%; border-radius: 6px; background: var(--ow-primary); }
+
+@media (max-width: 768px) {
+  .cs-dates { flex: 1 1 100%; }
+  .cs-dates input { flex: 1; width: auto; }
+  .cs-block, .cs-search { flex: 1 1 100%; max-width: none; }
+  .cs-chart { height: 240px; }
+}

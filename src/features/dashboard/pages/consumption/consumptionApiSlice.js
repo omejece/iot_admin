@@ -96,6 +96,18 @@ const consumptionApiSlice = apiSlice.injectEndpoints({
                 url: `/admin/range_consumption?fromDate=${credentials?.fromDate}&toDate=${credentials?.toDate}`,
                 method: 'GET'
             })
+        }),
+
+        // Daily consumption records for a date range; block_id and imei are optional and only
+        // sent when set. Each row: { imei, date_taken, data: { grid_consumption, gen_consumption,
+        // solar_consumption, battery_consumption, total_consumption } }.
+        getConsumptionReport: builder.query({
+            query: ({ fromDate, toDate, block_id, imei } = {})=>{
+                const params = new URLSearchParams({ fromDate, toDate });
+                if (block_id) params.set('block_id', block_id);
+                if (imei) params.set('imei', imei);
+                return { url: `/admin/range_consumption?${params.toString()}`, method: 'GET' };
+            }
         })
 
      })
@@ -115,5 +127,6 @@ export const {
     useGetImeiBlockRangeConsumptionQuery,
     useGetImeiRangeConsumptionQuery,
     useGetBlockRangeConsumptionQuery,
-    useGetRangeConsumptionQuery
+    useGetRangeConsumptionQuery,
+    useGetConsumptionReportQuery
 } = consumptionApiSlice;
