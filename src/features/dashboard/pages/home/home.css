@@ -53,3 +53,8 @@
   .hm-hero__actions .btn { flex: 1; }
   .hm-chart { height: 230px; }
 }
+
+/* right-hand column with two panels stacked */
+.hm-stack { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+.hm-stack > .dd-panel { flex: 0 0 auto; }
+.hm-stack > .dd-panel:last-child { flex: 1 1 auto; }

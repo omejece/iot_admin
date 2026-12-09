@@ -492,3 +492,7 @@
   color: var(--ow-text-muted); background: var(--ow-surface-muted);
 }
 .dd-mix__note { margin-top: .6rem; font-size: .75rem; color: var(--ow-text-subtle); }
+
+/* ---------- shared doughnut (DonutChart in detailUi.jsx) ---------- */
+.dd-legend li.is-zero .dd-legend__label, .dd-legend li.is-zero .dd-legend__value { color: var(--ow-text-subtle); }
+.dd-legend__value strong { color: var(--ow-text); font-weight: 600; }

@@ -10,7 +10,7 @@ import { useGetConsumptionReportQuery } from "./consumptionApiSlice";
 import { useGetBlocksQuery } from "../blocks/blockApiSlice";
 import {
     MONTHS, SOURCE_COLORS, isoDate, daysAgo, num, fmt,
-    Kpi, Panel, Segmented, Empty, SourceBars,
+    Kpi, Panel, Segmented, Empty, DonutChart,
 } from "../devices/detailUi";
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend);
@@ -272,7 +272,7 @@ const Consumption = () => {
                 </Panel>
                 <Panel title="Energy sources" subtitle={rangeText}>
                     {totals.sourceTotal > 0
-                        ? <SourceBars items={totals.bySource} total={totals.sourceTotal} />
+                        ? <DonutChart items={totals.bySource.map(([l, v]) => [l, v, SOURCE_COLORS[l]])} unit="kWh" digits={1} centerValue={fmt(totals.sourceTotal, 0)} centerLabel="kWh" />
                         : <Empty icon="fas fa-solar-panel">{loading ? "Loading…" : "No source breakdown in this period"}</Empty>}
                 </Panel>
             </div>

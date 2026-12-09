@@ -2,7 +2,7 @@ import "../devices/device.css";
 import "../blocks/blockList.css";
 import "../blocks/blockDetail.css";
 import "./home.css";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Bar } from "react-chartjs-2";
 import { Chart as ChartJS, BarElement, CategoryScale, LinearScale, Tooltip, Legend } from "chart.js";
@@ -14,7 +14,7 @@ import { useGetConsumptionReportQuery, useGetYearlyConsumptionQuery } from "../c
 import { selectCurrentUser } from "../../../auth/authSlice";
 import {
     MONTHS, SOURCE_COLORS, isoDate, daysAgo, num, fmt,
-    Kpi, Panel, Segmented, Empty, YearPicker, SourceBars, powerMixFromBlock,
+    Kpi, Panel, Segmented, Empty, YearPicker, DonutChart, powerMixFromBlock,
 } from "../devices/detailUi";
 
 ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip, Legend);
@@ -97,19 +97,12 @@ const groupRows = (rows, keyOf) => {
 };
 
 // Meters of one type: asks the device list for 1 row and reads the total from its pagination.
-const TypeCount = ({ type, color, total }) => {
-    const { data, isLoading } = useGetDevicePageQuery({ page: 1, limit: 1, device_type: type.id });
+// Renders nothing; reports the count to the page so all types can share one chart.
+const TypeCountProbe = ({ typeId, onCount }) => {
+    const { data, isSuccess } = useGetDevicePageQuery({ page: 1, limit: 1, device_type: typeId });
     const count = Number(data?.pagination?.total ?? (Array.isArray(data?.data) ? data.data.length : 0)) || 0;
-    const pct = total ? (count / total) * 100 : 0;
-    return (
-        <li>
-            <div className="dd-sources__row">
-                <span><span className="dd-legend__dot" style={{ background: color }} />{type.name}</span>
-                <span>{isLoading ? "…" : <><strong>{count.toLocaleString()}</strong> · {pct.toFixed(0)}%</>}</span>
-            </div>
-            <div className="dd-sources__track"><span style={{ width: `${pct}%`, background: color }} /></div>
-        </li>
-    );
+    useEffect(() => { if (isSuccess) onCount(typeId, count); }, [isSuccess, count, typeId, onCount]);
+    return null;
 };
 
 const Home = () => {
@@ -142,6 +135,9 @@ const Home = () => {
     const blocks = useMemo(() => rowsOf(blocksResp), [blocksResp]);
     const merchants = useMemo(() => rowsOf(merchantsResp), [merchantsResp]);
     const types = useMemo(() => rowsOf(typesResp), [typesResp]);
+    const [typeCounts, setTypeCounts] = useState({});
+    const onTypeCount = useCallback((id, n) => setTypeCounts((c) => (c[id] === n ? c : { ...c, [id]: n })), []);
+    const typesLoaded = types.length > 0 && types.every((t) => typeCounts[t.id] !== undefined);
 
     const blockStats = useMemo(() => {
         const supply = { Grid: 0, Generator: 0, "No supply": 0 };
@@ -271,21 +267,10 @@ const Home = () => {
                             : <Empty>No consumption recorded in the last {trendDays} days</Empty>}
                     </div>
                 </Panel>
-                <Panel title="Energy sources" subtitle={`Consumption, last ${trendDays} days`}>
+                <Panel title="Energy sources" subtitle={`Share of consumption, last ${trendDays} days`}>
                     {trend.sourceTotal > 0
-                        ? <SourceBars items={trend.bySource} total={trend.sourceTotal} />
+                        ? <DonutChart items={trend.bySource.map(([l, v]) => [l, v, SOURCE_COLORS[l]])} unit="kWh" digits={1} centerValue={fmt(trend.sourceTotal, 0)} centerLabel="kWh" />
                         : <Empty icon="fas fa-solar-panel">{rangeLoading ? "Loading…" : "No source breakdown in this period"}</Empty>}
-                    <div className="hm-supply">
-                        <div className="dd-mix__sub">Block supply right now</div>
-                        <div className="hm-supply__grid">
-                            <div><span className="dd-legend__dot" style={{ background: SOURCE_COLORS.Grid }} /><strong>{blockStats.supply.Grid}</strong><span>on grid</span></div>
-                            <div><span className="dd-legend__dot" style={{ background: SOURCE_COLORS.Generator }} /><strong>{blockStats.supply.Generator}</strong><span>on generator</span></div>
-                            <div><span className="dd-legend__dot" style={{ background: "var(--ow-text-subtle)" }} /><strong>{blockStats.supply["No supply"]}</strong><span>no supply</span></div>
-                        </div>
-                        <div className="hm-supply__note">
-                            {blockStats.monitored} of {blocks.length} blocks have a power monitor; the rest are counted as grid.
-                        </div>
-                    </div>
                 </Panel>
             </div>
 
@@ -303,9 +288,15 @@ const Home = () => {
                 </Panel>
                 <Panel title="Meters by type" subtitle={devicesLoading ? "Loading…" : `${totalMeters.toLocaleString()} meters · ${metersInBlocks.toLocaleString()} in blocks`}
                     actions={<Link className="btn btn-sm btn-secondary" to="/dashboard/devices">All meters</Link>}>
-                    {types.length
-                        ? <ul className="dd-sources">{types.map((t, i) => <TypeCount key={t.id} type={t} total={totalMeters} color={TYPE_COLORS[i % TYPE_COLORS.length]} />)}</ul>
-                        : <Empty icon="fas fa-microchip">No device types</Empty>}
+                    {types.map((t) => <TypeCountProbe key={t.id} typeId={t.id} onCount={onTypeCount} />)}
+                    {!types.length ? <Empty icon="fas fa-microchip">No device types</Empty>
+                        : !typesLoaded ? <Empty icon="fas fa-circle-notch fa-spin">Counting meters…</Empty>
+                        : <DonutChart
+                            items={types.map((t, i) => [t.name, typeCounts[t.id] || 0, TYPE_COLORS[i % TYPE_COLORS.length]])}
+                            digits={0}
+                            centerValue={totalMeters.toLocaleString()}
+                            centerLabel="meters"
+                          />}
                 </Panel>
             </div>
 
@@ -342,6 +333,23 @@ const Home = () => {
                     </div>
                 </Panel>
 
+                <div className="hm-stack">
+                <Panel title="Block supply now" subtitle={`${blockStats.monitored} of ${blocks.length} blocks have a power monitor`}>
+                    {blocksLoading ? <Empty icon="fas fa-circle-notch fa-spin">Loading blocks…</Empty>
+                        : blocks.length ? <DonutChart
+                            height={160}
+                            digits={0}
+                            centerValue={blocks.length.toLocaleString()}
+                            centerLabel="blocks"
+                            items={[
+                                ["On grid", blockStats.supply.Grid, SOURCE_COLORS.Grid],
+                                ["On generator", blockStats.supply.Generator, SOURCE_COLORS.Generator],
+                                ["No supply", blockStats.supply["No supply"], "#94a3b8"],
+                            ]}
+                          />
+                        : <Empty icon="fas fa-building">No blocks yet</Empty>}
+                    <div className="hm-supply__note">Blocks without a power monitor are counted as on grid.</div>
+                </Panel>
                 <Panel title="Recent alarms" subtitle={`Last 7 days${activeAlarms ? ` · ${activeAlarms} active` : ""}`}>
                     {alarmsLoading ? <Empty icon="fas fa-circle-notch fa-spin">Loading alarms…</Empty>
                         : alarms.length ? (
@@ -361,6 +369,7 @@ const Home = () => {
                             </ul>
                         ) : <Empty icon="far fa-bell">No alarms in the last 7 days</Empty>}
                 </Panel>
+                </div>
             </div>
         </div>
     );

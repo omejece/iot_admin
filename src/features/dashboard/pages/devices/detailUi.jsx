@@ -1,5 +1,10 @@
 // Building blocks shared by the meter detail and block detail pages (styles in device.css).
 
+import { Doughnut } from "react-chartjs-2";
+import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
+
+ChartJS.register(ArcElement, Tooltip, Legend);
+
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const SOURCE_COLORS = { Grid: "#3b82f6", Generator: "#f5b301", Solar: "#22c55e", Battery: "#8b5cf6" };
 
@@ -173,6 +178,59 @@ export const PowerMix = ({ mix, title = "Block supply now" }) => {
             ) : (
                 <div className="dd-mix__none">No supply reported for this block right now</div>
             )}
+        </div>
+    );
+};
+
+/* ---------- doughnut with a total in the middle and a legend underneath ---------- */
+
+// items: [[label, value, color]]. Values of 0 stay in the legend but not in the ring.
+export const DonutChart = ({ items, unit = "", centerValue, centerLabel, digits = 1, height = 190 }) => {
+    const total = items.reduce((t, [, v]) => t + (Number(v) || 0), 0);
+    const shown = items.filter(([, v]) => Number(v) > 0);
+    const data = {
+        labels: shown.map(([l]) => l),
+        datasets: [{
+            data: shown.map(([, v]) => +Number(v).toFixed(3)),
+            backgroundColor: shown.map(([, , c]) => c),
+            borderWidth: 2,
+            borderColor: "rgba(0,0,0,0)",
+            hoverOffset: 6,
+        }],
+    };
+    const options = {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: "70%",
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                callbacks: {
+                    label: (ctx) => ` ${ctx.label}: ${ctx.parsed.toLocaleString(undefined, { maximumFractionDigits: digits })}${unit ? ` ${unit}` : ""} (${total ? ((ctx.parsed / total) * 100).toFixed(1) : 0}%)`,
+                },
+            },
+        },
+    };
+    return (
+        <div className="dd-donut-wrap">
+            <div className="dd-donut" style={{ height }}>
+                <Doughnut data={data} options={options} />
+                <div className="dd-donut__center">
+                    <strong>{centerValue ?? fmt(total, 0)}</strong>
+                    <span>{centerLabel ?? unit}</span>
+                </div>
+            </div>
+            <ul className="dd-legend">
+                {items.map(([label, value, color]) => (
+                    <li key={label} className={Number(value) > 0 ? "" : "is-zero"}>
+                        <span className="dd-legend__dot" style={{ background: color }} />
+                        <span className="dd-legend__label">{label}</span>
+                        <span className="dd-legend__value">
+                            {fmt(value, digits)}{unit ? ` ${unit}` : ""} · <strong>{total ? ((Number(value) / total) * 100).toFixed(0) : 0}%</strong>
+                        </span>
+                    </li>
+                ))}
+            </ul>
         </div>
     );
 };
