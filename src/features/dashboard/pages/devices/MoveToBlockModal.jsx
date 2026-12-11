@@ -32,7 +32,7 @@ const errorText = (err) => {
  * props:
  *   show, onHide
  *   initialImeis   IMEIs to start with (e.g. the meters ticked in the list)
- *   merchantId     when every meter belongs to one merchant, only that merchant's blocks are offered
+ *   merchantId     when every meter belongs to one merchant, that merchant's blocks are listed first
  *   blocks         all blocks [{ id, name, reference, merchant_id }]
  *   merchants      [{ id, name }] for labelling blocks
  *   onDone(result) called after a successful move with the response data
@@ -62,9 +62,9 @@ const MoveToBlockModal = ({ show, onHide, initialImeis = [], merchantId = null, 
 
     const merchantName = (id) => merchants.find((m) => String(m.id) === String(id))?.name || `Merchant ${id}`;
 
-    // Blocks grouped by merchant for the dropdowns (only the meters' merchant when known).
+    // Every block, grouped by merchant; the meters' own merchant (when known) comes first.
     const groups = useMemo(() => {
-        const list = (blocks || []).filter((b) => !merchantId || String(b.merchant_id) === String(merchantId));
+        const list = blocks || [];
         const byMerchant = new Map();
         list.forEach((b) => {
             const key = String(b.merchant_id ?? '');
@@ -74,10 +74,11 @@ const MoveToBlockModal = ({ show, onHide, initialImeis = [], merchantId = null, 
         return [...byMerchant.entries()]
             .map(([mid, items]) => ({
                 mid,
-                label: mid ? merchantName(mid) : 'No merchant',
+                own: !!merchantId && mid === String(merchantId),
+                label: (mid ? merchantName(mid) : 'No merchant') + (merchantId && mid === String(merchantId) ? " (meters' merchant)" : ''),
                 items: items.sort((a, b) => String(a.name).localeCompare(String(b.name))),
             }))
-            .sort((a, b) => a.label.localeCompare(b.label));
+            .sort((a, b) => (b.own - a.own) || a.label.localeCompare(b.label));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [blocks, merchants, merchantId]);
 
@@ -192,9 +193,9 @@ const MoveToBlockModal = ({ show, onHide, initialImeis = [], merchantId = null, 
                                 {blockOptions(null)}
                             </Form.Select>
                             <Form.Text className="text-muted">
-                                {merchantId
-                                    ? `Showing ${merchantName(merchantId)}'s blocks, the merchant of the selected meters.`
-                                    : "Meters can only move to a block of their own merchant; others are skipped."}
+                                {targetBlock && merchantId && String(targetBlock.merchant_id) !== String(merchantId)
+                                    ? `This block belongs to ${merchantName(targetBlock.merchant_id)}, not ${merchantName(merchantId)}, the meters' merchant.`
+                                    : `All ${(blocks || []).length} blocks, grouped by merchant.`}
                             </Form.Text>
                         </Form.Group>
 
