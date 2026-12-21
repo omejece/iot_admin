@@ -22,7 +22,7 @@ import { useGetDeviceTypesQuery } from "./deviceTypeApiSlice";
 import { useMeterPower } from "./useMeterPower";
 import { commandMeta, getCommandStatus } from "./commandStatus";
 import { PowerMix, normalizePowerMix } from "./detailUi";
-import { getLastOnline, isOnlineAt, timeAgo, formatDateTime, getIccid, getSimPhone } from "./meterTime";
+import { getLastOnline, isOnlineAt, timeAgo, formatDateTime, getSimPhone } from "./meterTime";
 import {
     useGetImeiRangeConsumptionQuery,
     useGetYearlyImeiConsumptionQuery,
@@ -646,8 +646,7 @@ const DeviceDetail = () => {
                     <div><dt>Device type</dt><dd>{typeName}</dd></div>
                     <div><dt>Block</dt><dd>{block?.name || "—"}{block?.reference ? <span className="dd-muted"> · {block.reference}</span> : null}</dd></div>
                     <div><dt>Address</dt><dd>{block?.address || "—"}</dd></div>
-                    <div><dt>SIM ICCID</dt><dd className="dd-mono">{getIccid(device) || "—"}</dd></div>
-                    <div><dt>SIM phone number</dt><dd className="dd-mono">{getSimPhone(device) || "—"}</dd></div>
+                    <div><dt>SIM number</dt><dd className="dd-mono">{getSimPhone(device) || "—"}</dd></div>
                     <div><dt>Linked device</dt><dd className="dd-mono">{device.device_link_imei || "—"}</dd></div>
                     <div><dt>Correction factor</dt><dd>{device.errorCorrectionFactor ?? "—"}</dd></div>
                     <div><dt>Last online</dt><dd>{formatDateTime(lastActive)}{lastActive ? ` (${timeAgo(lastActive)})` : ""}</dd></div>

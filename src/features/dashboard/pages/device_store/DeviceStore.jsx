@@ -9,6 +9,9 @@ import { Modal, Button, Form,Dropdown } from 'react-bootstrap';
 import Swal from 'sweetalert2';
 import ProgressSpinner from '../../../../components/ProgressSpinner';
 
+// meter_type codes sent to /admin/device_list/store and /update.
+export const METER_TYPES = { 1: "Single-phase", 2: "Three-phase" };
+
 const DeviceStore = (props)=>{
     
     const deviceTypes = useSelector((state)=>state.device.deviceTypes);
@@ -30,6 +33,7 @@ const DeviceStore = (props)=>{
     const [deviceType,setDeviceType] = useState("");
     const [status,setStatus] = useState("");
     const [simcardPhone,setSimcardPhone] = useState("");
+    const [meterType,setMeterType] = useState("1");
 
 
     useEffect(()=>{},[
@@ -61,6 +65,7 @@ const DeviceStore = (props)=>{
         setDeviceType(data?.device_type);
         setStatus(data?.status);
         setSimcardPhone(data?.simcard_phone || "");
+        setMeterType(data?.meter_type != null ? String(data.meter_type) : "1");
         setShowUpdateDeviceModal(true);
     }
 
@@ -73,6 +78,7 @@ const DeviceStore = (props)=>{
         setImei("");
         setDeviceType("");
         setSimcardPhone("");
+        setMeterType("1");
     }
 
 
@@ -88,7 +94,8 @@ const DeviceStore = (props)=>{
             setShowSpinner(true);
             const resp = await editDeviceStore({
                 imei: imei,
-                device_type: deviceType,
+                device_type: Number(deviceType),
+                meter_type: Number(meterType),
                 status: status,
                 simcard_phone: simcardPhone.trim()
             }).unwrap();
@@ -116,8 +123,9 @@ const DeviceStore = (props)=>{
             setShowAddDeviceModal(false);
             setShowSpinner(true);
             const resp = await createDeviceStore({
-                imei: imei,
-                device_type: deviceType,
+                imei: imei.trim(),
+                device_type: Number(deviceType),
+                meter_type: Number(meterType),
                 simcard_phone: simcardPhone.trim() || undefined
             }).unwrap();
             if(resp.success == true){
@@ -278,7 +286,8 @@ const DeviceStore = (props)=>{
                                     <th>#</th>
                                     <th>Imei</th>
                                     <th>Type</th>
-                                    <th>SIM phone</th>
+                                    <th>Meter type</th>
+                                    <th>SIM number</th>
                                     <th>Status</th>
                                     <th></th>
                                 </tr>
@@ -291,6 +300,7 @@ const DeviceStore = (props)=>{
                                           <td>{y + 1}</td>
                                           <td>{x.imei}</td>
                                           <td>{deviceTypes[x?.device_type]}</td>
+                                          <td>{METER_TYPES[x?.meter_type] || "-"}</td>
                                           <td>{x?.simcard_phone || "-"}</td>
                                           <td>{x?.status != 1 ? "not in use" : "In use" }</td>
                                           <td>
@@ -361,18 +371,30 @@ const DeviceStore = (props)=>{
                             </Form.Select>
                         </Form.Group>
 
+                        <Form.Group className="mb-3" controlId="meter-type">
+                            <Form.Label>Meter Type</Form.Label>
+                            <Form.Select
+                                value={meterType}
+                                className="form-control"
+                                onChange={(e)=>setMeterType(e.target.value)}
+                                required
+                            >
+                                {Object.entries(METER_TYPES).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                            </Form.Select>
+                        </Form.Group>
+
                         <Form.Group className="mb-3" controlId="simcard-phone">
-                            <Form.Label>SIM card phone number</Form.Label>
+                            <Form.Label>SIM number</Form.Label>
                             <Form.Control
                                 type="tel"
                                 inputMode="tel"
-                                placeholder="e.g. +2348031234567"
+                                placeholder="e.g. 09031260158"
                                 value={simcardPhone}
                                 onChange={(e)=>setSimcardPhone(e.target.value)}
                                 pattern="\+?[0-9\s\-()]{7,20}"
                                 title="7 to 15 digits, optionally starting with +"
                             />
-                            <Form.Text muted>Optional. Saved in the device's data once it is installed.</Form.Text>
+                            <Form.Text muted>The phone number of the SIM card in the device. Optional.</Form.Text>
                         </Form.Group>
 
                         <Button variant="primary" type="submit">
@@ -432,18 +454,30 @@ const DeviceStore = (props)=>{
                             </Form.Select>
                         </Form.Group>
 
+                        <Form.Group className="mb-3" controlId="meter-type-edit">
+                            <Form.Label>Meter Type</Form.Label>
+                            <Form.Select
+                                value={meterType}
+                                className="form-control"
+                                onChange={(e)=>setMeterType(e.target.value)}
+                                required
+                            >
+                                {Object.entries(METER_TYPES).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                            </Form.Select>
+                        </Form.Group>
+
                         <Form.Group className="mb-3" controlId="simcard-phone-edit">
-                            <Form.Label>SIM card phone number</Form.Label>
+                            <Form.Label>SIM number</Form.Label>
                             <Form.Control
                                 type="tel"
                                 inputMode="tel"
-                                placeholder="e.g. +2348031234567"
+                                placeholder="e.g. 09031260158"
                                 value={simcardPhone}
                                 onChange={(e)=>setSimcardPhone(e.target.value)}
                                 pattern="\+?[0-9\s\-()]{7,20}"
                                 title="7 to 15 digits, optionally starting with +"
                             />
-                            <Form.Text muted>Optional. Saved in the device's data once it is installed.</Form.Text>
+                            <Form.Text muted>The phone number of the SIM card in the device. Optional.</Form.Text>
                         </Form.Group>
 
                         <Button variant="primary" type="submit">
