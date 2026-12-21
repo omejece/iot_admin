@@ -29,6 +29,7 @@ const DeviceStore = (props)=>{
     const [imei,setImei] = useState("");
     const [deviceType,setDeviceType] = useState("");
     const [status,setStatus] = useState("");
+    const [simcardPhone,setSimcardPhone] = useState("");
 
 
     useEffect(()=>{},[
@@ -59,6 +60,7 @@ const DeviceStore = (props)=>{
         setImei(data?.imei);
         setDeviceType(data?.device_type);
         setStatus(data?.status);
+        setSimcardPhone(data?.simcard_phone || "");
         setShowUpdateDeviceModal(true);
     }
 
@@ -70,6 +72,7 @@ const DeviceStore = (props)=>{
         setShowAddDeviceModal(true);
         setImei("");
         setDeviceType("");
+        setSimcardPhone("");
     }
 
 
@@ -86,7 +89,8 @@ const DeviceStore = (props)=>{
             const resp = await editDeviceStore({
                 imei: imei,
                 device_type: deviceType,
-                status: status
+                status: status,
+                simcard_phone: simcardPhone.trim()
             }).unwrap();
             if(resp.success == true){
                 setShowSpinner(false);
@@ -113,7 +117,8 @@ const DeviceStore = (props)=>{
             setShowSpinner(true);
             const resp = await createDeviceStore({
                 imei: imei,
-                device_type: deviceType
+                device_type: deviceType,
+                simcard_phone: simcardPhone.trim() || undefined
             }).unwrap();
             if(resp.success == true){
                 setShowSpinner(false);
@@ -273,6 +278,7 @@ const DeviceStore = (props)=>{
                                     <th>#</th>
                                     <th>Imei</th>
                                     <th>Type</th>
+                                    <th>SIM phone</th>
                                     <th>Status</th>
                                     <th></th>
                                 </tr>
@@ -285,6 +291,7 @@ const DeviceStore = (props)=>{
                                           <td>{y + 1}</td>
                                           <td>{x.imei}</td>
                                           <td>{deviceTypes[x?.device_type]}</td>
+                                          <td>{x?.simcard_phone || "-"}</td>
                                           <td>{x?.status != 1 ? "not in use" : "In use" }</td>
                                           <td>
                                             <Dropdown>
@@ -354,6 +361,20 @@ const DeviceStore = (props)=>{
                             </Form.Select>
                         </Form.Group>
 
+                        <Form.Group className="mb-3" controlId="simcard-phone">
+                            <Form.Label>SIM card phone number</Form.Label>
+                            <Form.Control
+                                type="tel"
+                                inputMode="tel"
+                                placeholder="e.g. +2348031234567"
+                                value={simcardPhone}
+                                onChange={(e)=>setSimcardPhone(e.target.value)}
+                                pattern="\+?[0-9\s\-()]{7,20}"
+                                title="7 to 15 digits, optionally starting with +"
+                            />
+                            <Form.Text muted>Optional. Saved in the device's data once it is installed.</Form.Text>
+                        </Form.Group>
+
                         <Button variant="primary" type="submit">
                             submit
                         </Button>
@@ -409,6 +430,20 @@ const DeviceStore = (props)=>{
                                 <option value="1">In use</option>
                                 <option value="0">Not in use</option>
                             </Form.Select>
+                        </Form.Group>
+
+                        <Form.Group className="mb-3" controlId="simcard-phone-edit">
+                            <Form.Label>SIM card phone number</Form.Label>
+                            <Form.Control
+                                type="tel"
+                                inputMode="tel"
+                                placeholder="e.g. +2348031234567"
+                                value={simcardPhone}
+                                onChange={(e)=>setSimcardPhone(e.target.value)}
+                                pattern="\+?[0-9\s\-()]{7,20}"
+                                title="7 to 15 digits, optionally starting with +"
+                            />
+                            <Form.Text muted>Optional. Saved in the device's data once it is installed.</Form.Text>
                         </Form.Group>
 
                         <Button variant="primary" type="submit">

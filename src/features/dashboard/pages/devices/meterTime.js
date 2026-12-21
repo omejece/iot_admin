@@ -65,5 +65,8 @@ export const getIccid = (device) => {
     return m ? m[0] : '';
 };
 
+// SIM card phone number, entered on the device list and saved in data.simcard_phone.
+export const getSimPhone = (device) => (device ? String(parseData(device.data).simcard_phone ?? '').trim() : '');
+
 export const isOnlineAt = (date) =>
     date ? (Date.now() - date.getTime()) / 60000 <= ONLINE_WINDOW_MIN : false;
