@@ -56,5 +56,14 @@ export const getLastOnline = (device) => {
         || (device.updatedAt ? new Date(device.updatedAt) : null);
 };
 
+// SIM card ICCID from data.simcard_iccd. The meter sends trailing junk after the number
+// (e.g. "89234010004813456778\u0018"), so keep only the run of digits starting at "89".
+export const getIccid = (device) => {
+    if (!device) return '';
+    const raw = String(parseData(device.data).simcard_iccd ?? '');
+    const m = raw.match(/89\d+/) || raw.match(/\d{10,}/);
+    return m ? m[0] : '';
+};
+
 export const isOnlineAt = (date) =>
     date ? (Date.now() - date.getTime()) / 60000 <= ONLINE_WINDOW_MIN : false;

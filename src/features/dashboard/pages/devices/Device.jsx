@@ -11,7 +11,7 @@ import ProgressSpinner from '../../../../components/ProgressSpinner';
 import { useNavigate } from 'react-router-dom';
 import { useMeterPower } from './useMeterPower';
 import MoveToBlockModal from './MoveToBlockModal';
-import { getLastOnline, isOnlineAt, timeAgo, formatDateTime } from './meterTime';
+import { getLastOnline, isOnlineAt, timeAgo, formatDateTime, getIccid } from './meterTime';
 
 const PAGE_SIZES = [10, 20, 50, 100, 200];
 
@@ -416,6 +416,11 @@ const Device = (props)=>{
                                                             {x.imei}
                                                         </a>
                                                         <div className="bl-name__ref">{typeName(x.device_type)}</div>
+                                                        {getIccid(x) ? (
+                                                            <div className="bl-name__ref dl-sim" title="SIM card ICCID">
+                                                                <i className="fas fa-sim-card" /> <span className="ow-mono">{getIccid(x)}</span>
+                                                            </div>
+                                                        ) : null}
                                                     </div>
                                                 </div>
                                             </td>

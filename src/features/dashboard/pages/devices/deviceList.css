@@ -5,3 +5,5 @@ a.bl-name__title { display: inline-block; color: var(--ow-text); text-decoration
 a.bl-name__title:hover { color: var(--ow-primary); text-decoration: underline; }
 .dl-block { color: var(--ow-text); white-space: nowrap; }
 .dl-nowrap { white-space: nowrap; }
+.dl-sim { display: flex; align-items: center; gap: .3rem; }
+.dl-sim i { font-size: .7rem; opacity: .7; }
