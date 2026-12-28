@@ -12,7 +12,8 @@ export const APP_ENV = process.env.NODE_ENV === "production"
 
 const API_URLS = {
 	development: process.env.REACT_APP_API_URL_DEVELOPMENT || "http://localhost:5016/api/v2",
-	production: process.env.REACT_APP_API_URL_PRODUCTION || "http://66.29.130.36:5016/api/v2",
+
+	production: process.env.REACT_APP_API_URL_PRODUCTION || "https://iot2.owattspay.net/api/v2",
 };
 
 const baseUrl = API_URLS[APP_ENV] || API_URLS.development;
