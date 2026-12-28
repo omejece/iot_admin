@@ -16,7 +16,7 @@ const API_URLS = {
 	production: process.env.REACT_APP_API_URL_PRODUCTION || "https://iot2.owattspay.net/api/v2",
 };
 
-const baseUrl = API_URLS[APP_ENV] || API_URLS.development;
+const baseUrl = API_URLS[APP_ENV] || API_URLS.production;
 
 if (process.env.NODE_ENV !== "production") {
 	console.info(`[api] ${APP_ENV} -> ${baseUrl}`);
