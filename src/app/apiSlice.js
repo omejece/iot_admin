@@ -25,12 +25,15 @@ if (process.env.NODE_ENV !== "production") {
 const baseQuery = fetchBaseQuery({
 	baseUrl: baseUrl,
 	//credentials: 'include',
-	prepareHeaders: (async (headers, { getState }) => {
+	prepareHeaders: (async (headers, { getState, arg }) => {
 		const token = getStoredToken();
 		if (token) {
 			headers.set("Authorization", `Bearer ${token}`)
 		}
-		headers.set('Content-Type', 'application/json');
+		// A file upload (FormData) needs the browser to set its own multipart header.
+		if (!(arg && typeof arg === 'object' && arg.body instanceof FormData)) {
+			headers.set('Content-Type', 'application/json');
+		}
 		return headers;
 	})
 });

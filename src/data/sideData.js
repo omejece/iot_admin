@@ -16,6 +16,7 @@ const sideData = [
          { name: 'Devices',       path: '/dashboard/devices',      icon: 'fas fa-microchip' },
          { name: 'Device Types',  path: '/dashboard/device_types', icon: 'fas fa-layer-group' },
          { name: 'Device Store',  path: '/dashboard/device_store', icon: 'fas fa-warehouse' },
+         { name: 'SIM Cards',     path: '/dashboard/simcards',     icon: 'fas fa-sim-card' },
       ]
    },
    {

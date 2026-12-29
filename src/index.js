@@ -20,6 +20,7 @@ import Block from './features/dashboard/pages/blocks/Block';
 import BlockDetail from './features/dashboard/pages/blocks/BlockDetail';
 import Consumption from './features/dashboard/pages/consumption/Consumption';
 import DeviceType from './features/dashboard/pages/devices/DeviceType';
+import SimCards from './features/dashboard/pages/simcards/SimCards';
 
 // Apply the saved light/dark theme before the first render so there is no flash.
 applyTheme(getInitialTheme());
@@ -38,6 +39,7 @@ root.render(
 
                          <Route path="device_store" element={<DeviceStore />} />
                          <Route path="device_store_detail/:imei" element={<DeviceStoreDetail />} />
+                         <Route path="simcards" element={<SimCards />} />
 
                          <Route path="devices" element={<Device />} />
                          <Route path="device_detail/:imei" element={<DeviceDetail />} />
