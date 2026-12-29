@@ -62,7 +62,7 @@ jobs:
           GENERATE_SOURCEMAP: false
           REACT_APP_ENV: production
           # The live API. Fixed here on purpose so no repository variable can change it.
-          REACT_APP_API_URL_PRODUCTION: http://66.29.130.36:5016/api/v2
+          REACT_APP_API_URL_PRODUCTION: https://iot2.owattspay.net/api/v2
 
       - name: Show the API address in the build
         run: |
@@ -73,12 +73,12 @@ jobs:
             echo "::error::The build does not contain $API_URL"
             exit 1
           fi
-          if grep -rqF "iot2.owattspay.net/api" build/static/js/; then
-            echo "::error::The build still references https://iot2.owattspay.net/api"
+          if grep -rqF "66.29.130.36" build/static/js/; then
+            echo "::error::The build still references the old API at http://66.29.130.36:5016"
             exit 1
           fi
         env:
-          API_URL: http://66.29.130.36:5016/api/v2
+          API_URL: https://iot2.owattspay.net/api/v2
 
       - name: Keep the build
         uses: actions/upload-artifact@v4
