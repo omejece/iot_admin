@@ -1,0 +1,13 @@
+/* SIM Cards page. List layout comes from ../blocks/blockList.css, result styles from the move-meters modal. */
+
+.sc .bl-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 768px) { .sc .bl-kpis { grid-template-columns: 1fr; } }
+
+.sc-iccid { font-size: .82rem; color: var(--ow-text-muted); white-space: nowrap; }
+.sc-devices { display: flex; flex-wrap: wrap; gap: .25rem .6rem; }
+.sc-devices a { font-size: .85rem; }
+
+.sc-result__message { margin-bottom: 1rem; }
+.sc-result__stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 576px) { .sc-result__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sc-result__list { max-height: 260px; overflow-y: auto; }
